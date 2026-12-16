@@ -618,6 +618,66 @@ const cameraOffset=new THREE.Vector3(0,7,-12);
 const cameraTarget=new THREE.Vector3();
 const clock=new THREE.Clock();
 
+
+// ------------------------------------------------------------
+// TYRE SMOKE AND SKID MARKS
+// Slip is estimated from requested cornering acceleration before the
+// existing lateral-acceleration cap. This adds effects without changing grip.
+// ------------------------------------------------------------
+const smokeCanvas=document.createElement("canvas");
+smokeCanvas.width=64;smokeCanvas.height=64;
+const smokeContext=smokeCanvas.getContext("2d");
+const smokeGradient=smokeContext.createRadialGradient(32,32,2,32,32,31);
+smokeGradient.addColorStop(0,"rgba(225,230,232,0.58)");
+smokeGradient.addColorStop(.35,"rgba(205,212,216,0.30)");
+smokeGradient.addColorStop(1,"rgba(190,198,202,0)");
+smokeContext.fillStyle=smokeGradient;
+smokeContext.fillRect(0,0,64,64);
+const smokeTexture=new THREE.CanvasTexture(smokeCanvas);
+const smokeParticles=[];
+const smokeCount=48;
+for(let i=0;i<smokeCount;i++){
+  const material=new THREE.SpriteMaterial({
+    map:smokeTexture,transparent:true,opacity:0,depthWrite:false,
+    blending:THREE.NormalBlending
+  });
+  const sprite=new THREE.Sprite(material);
+  sprite.visible=false;
+  sprite.scale.set(1.4,1.4,1);
+  scene.add(sprite);
+  smokeParticles.push({sprite,velocity:new THREE.Vector3(),age:99,life:1});
+}
+let nextSmokeParticle=0;
+let smokeTimer=0;
+function emitTyreSmoke(position,side){
+  const particle=smokeParticles[nextSmokeParticle];
+  nextSmokeParticle=(nextSmokeParticle+1)%smokeParticles.length;
+  particle.sprite.position.copy(position);
+  particle.sprite.position.y+=.22;
+  particle.velocity.set(side*(.6+Math.random()*.8),1.1+Math.random()*1.2,-speed*.025);
+  particle.age=0;
+  particle.life=.65+Math.random()*.45;
+  particle.sprite.material.opacity=.42;
+  particle.sprite.scale.setScalar(.8+Math.random()*.5);
+  particle.sprite.visible=true;
+}
+const skidGeometry=new THREE.PlaneGeometry(.24,.62);
+skidGeometry.rotateX(-Math.PI/2);
+const skidMaterial=new THREE.MeshBasicMaterial({
+  color:0x17191a,transparent:true,opacity:.34,depthWrite:false,
+  side:THREE.DoubleSide
+});
+const skidMarks=[];
+let skidTimer=0;
+function addSkidMark(x,z){
+  const mark=new THREE.Mesh(skidGeometry,skidMaterial);
+  mark.position.set(x,.025,z);
+  mark.rotation.y=car.rotation.y;
+  scene.add(mark);
+  skidMarks.push(mark);
+  if(skidMarks.length>320)scene.remove(skidMarks.shift());
+}
+
 renderer.setAnimationLoop(()=>{
   const delta=Math.min(clock.getDelta(),.05);
   const speedBeforeFrame = speed;
@@ -637,7 +697,10 @@ renderer.setAnimationLoop(()=>{
   const steeringInput=(keys.left?1:0)-(keys.right?1:0);
   steering=THREE.MathUtils.damp(steering,steeringInput,steeringSmoothness,delta);
   const steerAngle=steering*maxSteerAngle;
-  let yawRate=speed*Math.tan(steerAngle)/wheelbase;
+  const requestedYawRate=speed*Math.tan(steerAngle)/wheelbase;
+  let yawRate=requestedYawRate;
+  const lateralDemand=Math.abs(speed*requestedYawRate);
+  const slipIntensity=THREE.MathUtils.clamp((lateralDemand-7)/11,0,1);
   const safeYawRate=maxLateralAcceleration/Math.max(Math.abs(speed),.1);
   yawRate=THREE.MathUtils.clamp(yawRate,-safeYawRate,safeYawRate);
   car.rotation.y+=yawRate*delta;
@@ -669,6 +732,45 @@ renderer.setAnimationLoop(()=>{
   camera.lookAt(cameraTarget);
 
   document.getElementById("speed").textContent=Math.round(Math.abs(speed)*3.6);
+
+  // Emit effects only when cornering demand exceeds the grip threshold.
+  if(slipIntensity>.12 && Math.abs(speed)>9){
+    smokeTimer+=delta;
+    skidTimer+=delta;
+    const smokeInterval=lowQuality?.12:.065;
+    const markInterval=lowQuality?.16:.095;
+    const leftRear=car.localToWorld(new THREE.Vector3(-.88,.28,-1.22));
+    const rightRear=car.localToWorld(new THREE.Vector3(.88,.28,-1.22));
+    if(smokeTimer>=smokeInterval){
+      emitTyreSmoke(leftRear,-1);
+      emitTyreSmoke(rightRear,1);
+      smokeTimer=0;
+    }
+    if(slipIntensity>.22 && skidTimer>=markInterval){
+      addSkidMark(leftRear.x,leftRear.z);
+      addSkidMark(rightRear.x,rightRear.z);
+      skidTimer=0;
+    }
+  }else{
+    smokeTimer=0;
+    skidTimer=0;
+  }
+
+  for(const particle of smokeParticles){
+    if(!particle.sprite.visible)continue;
+    particle.age+=delta;
+    if(particle.age>=particle.life){
+      particle.sprite.visible=false;
+      continue;
+    }
+    particle.sprite.position.addScaledVector(particle.velocity,delta);
+    particle.velocity.y+=.7*delta;
+    const fade=1-particle.age/particle.life;
+    particle.sprite.material.opacity=.42*fade;
+    const scale=1.0+particle.age*1.7;
+    particle.sprite.scale.set(scale,scale,1);
+  }
+
   renderer.render(scene,camera);
 });
 
