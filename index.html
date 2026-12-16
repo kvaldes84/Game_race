@@ -42,6 +42,9 @@ canvas{display:block}
 
 <script type="module">
 import * as THREE from "three/webgpu";
+import { pass, mrt, normalView, builtinAOContext, screenUV, vec2 } from "three/tsl";
+import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
@@ -51,9 +54,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xb7c7c9, 650, 2300);
 
-let lowQuality = false;
+let lowQuality = window.matchMedia('(pointer: coarse)').matches;
 const renderer = new THREE.WebGPURenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(lowQuality ? 1 : Math.min(window.devicePixelRatio, 1.75));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -678,6 +681,32 @@ function addSkidMark(x,z){
   if(skidMarks.length>320)scene.remove(skidMarks.shift());
 }
 
+
+ // ------------------------------------------------------------
+ // WEBGPU POST-PROCESSING: GTAO, BLOOM AND SUBTLE VIGNETTE
+ // ------------------------------------------------------------
+const renderPipeline = new THREE.RenderPipeline(renderer);
+
+// Generate view-space normals and depth for ground-truth ambient occlusion.
+const normalDepthPass = pass(scene,camera);
+normalDepthPass.setMRT(mrt({output:normalView}));
+const normalTexture = normalDepthPass.getTextureNode("output");
+const depthTexture = normalDepthPass.getTextureNode("depth");
+
+const gtaoPass = ao(depthTexture,normalTexture,camera);
+gtaoPass.radius.value = 0.55;
+gtaoPass.scale.value = 1.0;
+gtaoPass.samples.value = lowQuality ? 4 : 8;
+gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
+
+const scenePass = pass(scene,camera);
+scenePass.contextNode = builtinAOContext(gtaoPass.getTextureNode().sample(screenUV).r);
+const sceneColor = scenePass.getTextureNode("output");
+const bloomPass = bloom(sceneColor,0.55,0.35,0.82);
+bloomPass.setResolutionScale(lowQuality ? 0.5 : 1);
+const vignette = screenUV.distance(vec2(0.5)).mul(0.13).oneMinus();
+renderPipeline.outputNode = sceneColor.add(bloomPass).mul(vignette);
+
 renderer.setAnimationLoop(()=>{
   const delta=Math.min(clock.getDelta(),.05);
   const speedBeforeFrame = speed;
@@ -771,7 +800,7 @@ renderer.setAnimationLoop(()=>{
     particle.sprite.scale.set(scale,scale,1);
   }
 
-  renderer.render(scene,camera);
+  renderPipeline.render();
 });
 
 // Phone-friendly mode lowers render resolution, shadow-map cost and texture filtering.
@@ -784,6 +813,9 @@ function setLowQuality(enabled) {
   sunlight.shadow.map?.dispose();
   sunlight.shadow.map = null;
   sunlight.shadow.needsUpdate = true;
+  gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
+  gtaoPass.samples.value = lowQuality ? 4 : 8;
+  bloomPass.setResolutionScale(lowQuality ? 0.5 : 1);
   for (const maps of [asphaltMaps, grassMaps]) {
     for (const map of Object.values(maps)) {
       map.anisotropy = lowQuality ? 2 : 8;
@@ -793,6 +825,7 @@ function setLowQuality(enabled) {
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 qualityButton.addEventListener("click", () => setLowQuality(!lowQuality));
+setLowQuality(lowQuality);
 
 window.addEventListener("resize",()=>{
   camera.aspect=window.innerWidth/window.innerHeight;
