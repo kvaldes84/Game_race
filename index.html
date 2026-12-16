@@ -71,12 +71,13 @@ scene.add(new THREE.HemisphereLight(0xdcecff, 0x526044, 0.8));
 const sunlight = new THREE.DirectionalLight(0xfff0d8, 2.7);
 sunlight.castShadow = true;
 sunlight.shadow.mapSize.set(2048,2048);
-sunlight.shadow.camera.left = -260;
-sunlight.shadow.camera.right = 260;
-sunlight.shadow.camera.top = 260;
-sunlight.shadow.camera.bottom = -260;
+// Keep the high-resolution shadow map focused on the area around the car.
+sunlight.shadow.camera.left = -110;
+sunlight.shadow.camera.right = 110;
+sunlight.shadow.camera.top = 110;
+sunlight.shadow.camera.bottom = -110;
 sunlight.shadow.camera.near = 1;
-sunlight.shadow.camera.far = 650;
+sunlight.shadow.camera.far = 500;
 sunlight.shadow.bias = -0.00012;
 sunlight.shadow.normalBias = 0.025;
 sunlight.shadow.radius = 4;
@@ -514,25 +515,63 @@ if (wheelIslands.length !== 4) {
 car.position.set(roadRadius,0,0);
 
 // ------------------------------------------------------------
-// LIGHTWEIGHT TRACK FURNITURE: LIGHT POLES AND GRANDSTANDS
 // ------------------------------------------------------------
+// TRACK FURNITURE: LIGHT POLES AND TIERED GRANDSTANDS
+// ------------------------------------------------------------
+// Shared placement helper used by all track-furniture meshes.
+function mesh(geometry, material, parent, x=0, y=0, z=0) {
+  const object = new THREE.Mesh(geometry, material);
+  object.position.set(x, y, z);
+  parent.add(object);
+  return object;
+}
+
 const poleMat=new THREE.MeshStandardMaterial({color:0x5c6264,metalness:.65,roughness:.4});
 const lampMat=new THREE.MeshStandardMaterial({color:0xf5f2e8,emissive:0xffe6bd,emissiveIntensity:.8});
+const darkPaint=new THREE.MeshStandardMaterial({color:0x30383b,metalness:.28,roughness:.62});
+const seatMats=[
+  new THREE.MeshStandardMaterial({color:0x9d2927,roughness:.82}),
+  new THREE.MeshStandardMaterial({color:0xe0ded5,roughness:.86})
+];
+
 for(const z of [-300,-150,150,300]){
   for(const side of [-1,1]){
     const x=side*245;
-    const pole=mesh(new THREE.CylinderGeometry(.10,.16,16,10),poleMat,scene,x,8,z);
-    const arm=mesh(new THREE.BoxGeometry(2.4,.13,.16),poleMat,scene,x-side*1.1,15.4,z);
-    const lamp=mesh(new THREE.BoxGeometry(2.1,.12,.8),lampMat,scene,x-side*1.1,15.25,z);
+    mesh(new THREE.CylinderGeometry(.10,.16,16,10),poleMat,scene,x,8,z);
+    mesh(new THREE.BoxGeometry(2.4,.13,.16),poleMat,scene,x-side*1.1,15.4,z);
+    mesh(new THREE.BoxGeometry(2.1,.12,.8),lampMat,scene,x-side*1.1,15.25,z);
   }
 }
-// Grandstand banks outside the far straight.
-for(const side of [-1,1]){
-  const stand=mesh(new THREE.BoxGeometry(180,12,24),concreteMat,scene,side*0,6,side*430);
-  stand.position.x=0;
-  const roof=mesh(new THREE.BoxGeometry(190,1.2,30),darkPaint,scene,0,13,side*430);
-}
 
+// Tiered stands replace the former solid rectangular blocks. Each row is
+// individually stepped so the seating silhouette reads from track level.
+for(const side of [-1,1]){
+  const standZ=side*430;
+  mesh(new THREE.BoxGeometry(184,1.5,28),concreteMat,scene,0,.75,standZ);
+
+  for(let row=0;row<12;row++){
+    const rowZ=side*(416+row*1.05);
+    const rowY=1.65+row*.62;
+    mesh(
+      new THREE.BoxGeometry(176,.42,.92),
+      seatMats[row%2],
+      scene,0,rowY,rowZ
+    );
+    // Small front fascia gives each seating tier a visible stepped edge.
+    mesh(
+      new THREE.BoxGeometry(176,.28,.12),
+      darkPaint,
+      scene,0,rowY-.30,rowZ-side*.43
+    );
+  }
+
+  // Structural columns and cross-beams support the canopy.
+  for(const x of [-86,-58,-29,0,29,58,86]){
+    mesh(new THREE.BoxGeometry(.8,10,.8),poleMat,scene,x,8.2,standZ);
+  }
+  mesh(new THREE.BoxGeometry(190,.65,32),darkPaint,scene,0,14.2,standZ);
+  mesh(new THREE.BoxGeometry(190,.35,1.2),poleMat,scene,0,13.7,standZ-side*15);
+}
 // ------------------------------------------------------------
 // INPUT AND DRIVING PHYSICS (preserved from your version)
 // ------------------------------------------------------------
