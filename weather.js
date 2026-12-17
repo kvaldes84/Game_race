@@ -52,7 +52,7 @@ export class WeatherManager {
     }
     const starGeometry=new THREE.BufferGeometry();
     starGeometry.setAttribute("position",new THREE.BufferAttribute(starPositions,3));
-    const starMaterial=new THREE.PointsMaterial({color:0xdce8ff,size:1.5,sizeAttenuation:true,transparent:true,opacity:0,depthWrite:false});
+    const starMaterial=new THREE.PointsMaterial({color:0xdce8ff,size:3.5,sizeAttenuation:true,transparent:true,opacity:0,depthWrite:false});
     this.starField=new THREE.Points(starGeometry,starMaterial);this.starField.frustumCulled=false;this.scene.add(this.starField);
     this.headlights.forEach(light=>{light.visible=false;});
     this.applyWeather("sunny",{transition:0});
