@@ -511,6 +511,7 @@ if (carGLTF) {
 const importedRoot = carGLTF.scene;
 importedRoot.updateMatrixWorld(true);
 
+logCarHierarchy(importedRoot);
 const sourceMeshes = [];
 importedRoot.traverse(object => {
   if (object.isMesh) sourceMeshes.push(object);
@@ -568,16 +569,16 @@ if (wheelIslands.length !== 4) {
   const fallbackRim = new THREE.MeshStandardMaterial({color:0x9da4a8,metalness:.85,roughness:.28});
   for (const x of [-0.88,0.88]) {
     for (const z of [-1.35,1.35]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(x,0.43,z);
-      bodyVisual.add(pivot);
-      const tire = new THREE.Mesh(new THREE.CylinderGeometry(.39,.39,.24,32),fallbackTire);
-      tire.rotation.z = Math.PI/2;
-      pivot.add(tire);
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,.255,24),fallbackRim);
-      rim.rotation.z = Math.PI/2;
-      pivot.add(rim);
-      wheels.push({pivot, front:z>0});
+      const center=new THREE.Vector3(x,0.43,z);
+      const steeringPivot=z>0?new THREE.Group():null;
+      const spinPivot=new THREE.Group();
+      const anchor=steeringPivot||spinPivot;anchor.position.copy(center);
+      if(steeringPivot){bodyVisual.add(steeringPivot);steeringPivot.add(spinPivot);}else bodyVisual.add(spinPivot);
+      const tg=new THREE.CylinderGeometry(.39,.39,.24,32);tg.rotateZ(Math.PI/2);
+      const tire=new THREE.Mesh(tg,fallbackTire);tire.castShadow=true;spinPivot.add(tire);
+      const rg=new THREE.CylinderGeometry(.25,.25,.255,24);rg.rotateZ(Math.PI/2);
+      spinPivot.add(new THREE.Mesh(rg,fallbackRim));
+      wheels.push({steeringPivot,spinPivot,pivot:anchor,front:z>0,radius:.39,steerAngle:0});
     }
   }
 } else {
@@ -607,9 +608,9 @@ if (wheelIslands.length !== 4) {
       const wheelMesh = new THREE.Mesh(localGeometry, sourceMesh.material);
       wheelMesh.castShadow = true;
       wheelMesh.receiveShadow = true;
-      pivot.add(wheelMesh);
-      bodyVisual.add(pivot);
-      wheels.push({pivot,front:center.z>0});
+      const rig=createWheelRig({mesh:wheelMesh,center,front:center.z>0,parent:bodyVisual});
+      wheels.push(rig);
+      console.info("[Vehicle] Wheel island identified",{front:center.z>0,center:center.toArray(),size:item.size.toArray(),measuredRadius:rig.radius});
     } else {
       const bodyMesh = new THREE.Mesh(geometry, sourceMesh.material);
       bodyMesh.castShadow = true;
@@ -632,13 +633,16 @@ if (wheelIslands.length !== 4) {
   hood.position.set(0,0.99,1.35); bodyVisual.add(hood);
   for (const x of [-0.98,0.98]) {
     for (const z of [-1.35,1.35]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(x,0.43,z); bodyVisual.add(pivot);
-      const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.39,0.39,0.24,32),rubber);
-      tire.rotation.z=Math.PI/2; tire.castShadow=true; pivot.add(tire);
-      const wheelRim = new THREE.Mesh(new THREE.CylinderGeometry(0.24,0.24,0.255,24),rim);
-      wheelRim.rotation.z=Math.PI/2; pivot.add(wheelRim);
-      wheels.push({pivot,front:z>0});
+      const center=new THREE.Vector3(x,0.43,z);
+      const steeringPivot=z>0?new THREE.Group():null;
+      const spinPivot=new THREE.Group();
+      const anchor=steeringPivot||spinPivot;anchor.position.copy(center);
+      if(steeringPivot){bodyVisual.add(steeringPivot);steeringPivot.add(spinPivot);}else bodyVisual.add(spinPivot);
+      const tireGeometry=new THREE.CylinderGeometry(.39,.39,.24,32);tireGeometry.rotateZ(Math.PI/2);
+      const tire=new THREE.Mesh(tireGeometry,rubber);tire.castShadow=true;spinPivot.add(tire);
+      const rimGeometry=new THREE.CylinderGeometry(.24,.24,.255,24);rimGeometry.rotateZ(Math.PI/2);
+      spinPivot.add(new THREE.Mesh(rimGeometry,rim));
+      wheels.push({steeringPivot,spinPivot,pivot:anchor,front:z>0,radius:.39,steerAngle:0});
     }
   }
 }
