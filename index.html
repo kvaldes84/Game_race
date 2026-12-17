@@ -129,6 +129,11 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xb7c7c9, 650, 2300);
 
 let lowQuality = window.matchMedia('(pointer: coarse)').matches;
+try {
+  const savedQuality=localStorage.getItem("race-quality");
+  if(savedQuality==="low")lowQuality=true;
+  else if(savedQuality==="high")lowQuality=false;
+} catch(error) { console.warn("[UI] Saved quality preference unavailable.",error); }
 const bloomStrength=uniform(0);
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 renderer.setPixelRatio(lowQuality ? 1.25 : Math.min(window.devicePixelRatio, 2));
@@ -202,7 +207,7 @@ try {
 // GROUND AND TRACK PBR MATERIALS
 // ------------------------------------------------------------
 const phoneQuality = window.matchMedia("(pointer: coarse)").matches;
-const materialQuality = phoneQuality ? "low" : "high";
+const materialQuality = lowQuality ? "low" : "high";
 
 const asphaltFiles = {
   color: "assets/asphalt_track_diff_2k.jpg",
@@ -244,7 +249,7 @@ const trackWidth=2*outerRadius;                  // X extent
 
 // Desktop ground displacement needs a tessellated plane; phone mode skips
 // displacement in the material builder and uses a single quad for efficiency.
-const groundDisplacementEnabled = !phoneQuality;
+const groundDisplacementEnabled = !lowQuality;
 const groundSegments = groundDisplacementEnabled ? 256 : 1;
 const groundMaterial = await buildBlendedGroundMaterial(
   asphaltFiles,
