@@ -955,6 +955,8 @@ function simulatePhysics(delta){
 
 }
 
+const qualityButton=document.getElementById("qualityToggle");
+
 const ui=mountGameUI({
   initialWeather:savedWeather,
   initialLow:(()=>{try{const q=localStorage.getItem("race-quality");return q==="low"||(q===null&&lowQuality);}catch{return lowQuality;}})(),
@@ -1007,10 +1009,9 @@ document.addEventListener("visibilitychange",()=>{
   else{timer.reset();renderer.setAnimationLoop(animationFrame);}
 });
 // Phone-friendly mode lowers render resolution, shadow-map cost and texture filtering.
-const qualityButton = document.getElementById("qualityToggle");
 function setLowQuality(enabled) {
   lowQuality = enabled;
-  renderer.setPixelRatio(lowQuality ? 1 : Math.min(window.devicePixelRatio, 1.75));
+  renderer.setPixelRatio(lowQuality ? 1.25 : Math.min(window.devicePixelRatio, 2));
   sunlight.shadow.mapSize.set(lowQuality ? 1024 : 2048, lowQuality ? 1024 : 2048);
   sunlight.shadow.radius = lowQuality ? 2 : 4;
   sunlight.shadow.map?.dispose();
@@ -1018,18 +1019,16 @@ function setLowQuality(enabled) {
   sunlight.shadow.needsUpdate = true;
   gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
   gtaoPass.samples.value = lowQuality ? 4 : 8;
-  qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
+  weatherManager.setQuality(lowQuality);
+  if(qualityButton)qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
-qualityButton.addEventListener("click", () => setLowQuality(!lowQuality));
+if(qualityButton)qualityButton.addEventListener("click", () => setLowQuality(!lowQuality));
 setLowQuality(lowQuality);
 
-window.addEventListener("resize",()=>{
-  camera.aspect=window.innerWidth/window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setPixelRatio(lowQuality ? 1 : Math.min(window.devicePixelRatio,1.75));
-  renderer.setSize(window.innerWidth,window.innerHeight);
-});
+function resizeGame(){camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(lowQuality?1.25:Math.min(window.devicePixelRatio,2));renderer.setSize(window.innerWidth,window.innerHeight);}
+window.addEventListener("resize",resizeGame,{passive:true});
+window.addEventListener("orientationchange",()=>window.setTimeout(resizeGame,120),{passive:true});
 </script>
 </body>
 </html>
