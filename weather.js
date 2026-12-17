@@ -18,6 +18,10 @@ export class WeatherManager {
     this.fog=new THREE.FogExp2(this.current.fog,this.current.density);
     scene.fog=this.fog;
     this.skyColor=new THREE.Color(this.current.sky);
+    this.fogFrom=new THREE.Color(this.current.fog);this.fogTo=new THREE.Color(this.current.fog);
+    this.skyFrom=new THREE.Color(this.current.sky);this.skyTo=new THREE.Color(this.current.sky);
+    this.sunFrom=new THREE.Color(this.current.sunColor);this.sunTo=new THREE.Color(this.current.sunColor);
+    this.sunDirection=new THREE.Vector3(-.48,.78,.42);this.sunDirectionTarget=this.sunDirection.clone();
     scene.background=this.skyColor;
     this.rainCount=4000;
     const rainGeometry=new THREE.CylinderGeometry(0.006,0.006,0.42,4);
@@ -36,7 +40,10 @@ export class WeatherManager {
     if(!PRESETS[key]) { console.warn("[Weather] Unknown preset:",name); return; }
     this.name=key; this.from={...this.current}; this.target={...PRESETS[key]};
     this.elapsed=0; this.duration=Math.max(0.01,transition);
-    if(transition<=0) this.update(1);
+    this.fogFrom.copy(this.fog.color);this.fogTo.set(this.target.fog);
+    this.skyFrom.copy(this.skyColor);this.skyTo.set(this.target.sky);
+    this.sunFrom.copy(this.sunlight.color);this.sunTo.set(this.target.sunColor);
+    if(transition<=0){this.elapsed=this.duration;this.current={...this.target};}
   }
   setQuality(low) {
     this.rain.count=low?1500:this.rainCount;
@@ -46,43 +53,28 @@ export class WeatherManager {
   update(delta,camera,car,speed=0) {
     this.elapsed=Math.min(this.duration,this.elapsed+delta);
     const t=THREE.MathUtils.smoothstep(this.elapsed/this.duration,0,1);
-    for(const k of ["density","sun","env","exposure"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
-    this.current.fogColor ??= new THREE.Color(this.from.fog);
-    this.current.fogColor.set(this.from.fog).lerp(new THREE.Color(this.target.fog),t);
-    this.current.skyColor ??= new THREE.Color(this.from.sky);
-    this.current.skyColor.set(this.from.sky).lerp(new THREE.Color(this.target.sky),t);
-    this.fog.color.copy(this.current.fogColor); this.fog.density=this.current.density;
-    this.skyColor.copy(this.current.skyColor);
-    this.sunlight.intensity=this.current.sun;
-    this.sunlight.color.set(this.from.sunColor).lerp(new THREE.Color(this.target.sunColor),t);
-    this.scene.environmentIntensity=this.current.env;
-    this.renderer.toneMappingExposure=this.current.exposure;
-    this.grip=THREE.MathUtils.lerp(this.from.grip,this.target.grip,t);
-    const wantsHead=this.target.head;
-    for(const light of this.headlights) light.visible=wantsHead;
-    this.sunlight.castShadow=this.target.shadows;
-    if(this.target.rain>0) {
-      const low=this.lowQuality();
-      this.rain.count=low?1500:4000;
-      this.rain.visible=true;
-      const count=this.rain.count;
-      for(let i=0;i<count;i++) {
-        const o=this.rainOffsets[i];
-        o.y-=delta*(34+Math.min(Math.abs(speed)*0.24,20));
-        if(o.y < -4) { o.y=48+Math.random()*12; o.x=(Math.random()-.5)*90; o.z=(Math.random()-.5)*90; }
+    for(const k of ["density","sun","env","exposure","grip"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
+    this.fog.color.copy(this.fogFrom).lerp(this.fogTo,t);this.fog.density=this.current.density;
+    this.skyColor.copy(this.skyFrom).lerp(this.skyTo,t);
+    this.sunlight.intensity=this.current.sun;this.sunlight.color.copy(this.sunFrom).lerp(this.sunTo,t);
+    this.scene.environmentIntensity=this.current.env;this.renderer.toneMappingExposure=this.current.exposure;
+    this.grip=this.current.grip;
+    this.sunlight.position.copy(car.position).addScaledVector(this.sunDirection,250);
+    this.sunlight.target.position.copy(car.position);this.sunlight.target.updateMatrixWorld();
+    for(const light of this.headlights) light.visible=!!this.target.head;
+    const shadowState=!!this.target.shadows;
+    if(this.sunlight.castShadow!==shadowState){this.sunlight.castShadow=shadowState;this.sunlight.shadow.needsUpdate=true;}
+    if(this.target.rain>0){
+      this.rain.count=this.lowQuality()?1500:4000;this.rain.visible=true;
+      for(let i=0;i<this.rain.count;i++){
+        const o=this.rainOffsets[i];o.y-=delta*(34+Math.min(Math.abs(speed)*.24,20));
+        if(o.y < -4){o.y=48+Math.random()*12;o.x=(Math.random()-.5)*90;o.z=(Math.random()-.5)*90;}
         this.dummy.position.set(camera.position.x+o.x,camera.position.y+o.y,camera.position.z+o.z);
-        const len=0.42+Math.min(Math.abs(speed)*0.008,0.7);
-        this.dummy.scale.set(1,len,1);
-        this.dummy.rotation.set(0,0,0);
-        this.dummy.updateMatrix();
-        this.rain.setMatrixAt(i,this.dummy.matrix);
+        this.dummy.scale.set(1,.42+Math.min(Math.abs(speed)*.008,.7),1);this.dummy.rotation.set(0,0,0);
+        this.dummy.updateMatrix();this.rain.setMatrixAt(i,this.dummy.matrix);
       }
       this.rain.instanceMatrix.needsUpdate=true;
     } else this.rain.visible=false;
-    if(this.roadMaterial) {
-      this.roadMaterial.roughness=this.target.rain>0?0.42:0.88;
-      this.roadMaterial.metalness=this.target.rain>0?0.12:0;
-      this.roadMaterial.needsUpdate=true;
-    }
+    if(this.roadMaterial){this.roadMaterial.roughness=this.target.rain>0?.42:.88;this.roadMaterial.metalness=this.target.rain>0?.12:0;}
   }
 }
