@@ -39,7 +39,17 @@ export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="
   const qualityButton=menu.querySelector("#qualityChoice");
   const paintQuality=()=>qualityButton.textContent="QUALITY: "+(low?"LOW":"HIGH");
   qualityButton.addEventListener("click",()=>{low=!low;paintQuality();save();onQuality(low);});
-  menu.querySelector("#startRace").addEventListener("click",async()=>{started=true;menu.hidden=true;back.classList.add("visible");try{const C=window.AudioContext||window.webkitAudioContext;if(C){const ctx=new C();await ctx.resume();window.__raceAudioContext=ctx;}}catch(e){console.warn("[Audio] Audio could not be unlocked on this device.",e);}onStart();});
+  menu.querySelector("#startRace").addEventListener("click",()=>{
+    started=true;menu.hidden=true;back.classList.add("visible");
+    try{
+      const C=window.AudioContext||window.webkitAudioContext;
+      if(C){
+        const ctx=window.__raceAudioContext||(window.__raceAudioContext=new C());
+        if(ctx.state==="suspended")ctx.resume().catch(e=>console.warn("[Audio] Audio context could not resume.",e));
+      }
+    }catch(e){console.warn("[Audio] Audio could not be unlocked on this device.",e);}
+    onStart();
+  });
   back.addEventListener("click",()=>{started=false;menu.hidden=false;back.classList.remove("visible");onMenu();});
   let taps=0,lastTap=0;
   document.addEventListener("pointerdown",e=>{if(e.pointerType!=="touch")return;const now=performance.now();taps=now-lastTap<420?taps+1:1;lastTap=now;if(taps>=3){debug.hidden=!debug.hidden;taps=0;}},{passive:true});
