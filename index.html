@@ -134,7 +134,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 try {
@@ -653,7 +653,7 @@ car.position.set(roadRadius,0,0);
 // no separate brake-light nodes, so these are added as small visual elements.
 const headlights=[];
 for(const side of [-1,1]){
-  const lamp=new THREE.SpotLight(0xe4f0ff,0,95,0.42,0.72,1.4);
+  const lamp=new THREE.SpotLight(0xe4f0ff,1100,95,0.42,0.72,1.4);
   lamp.position.set(side*.55,.82,1.85);
   const target=new THREE.Object3D();target.position.set(side*.55,.45,18);
   car.add(lamp);car.add(target);lamp.target=target;headlights.push(lamp);
@@ -837,6 +837,8 @@ function addSkidMark(x,z){
  // WEBGPU POST-PROCESSING: GTAO, BLOOM AND SUBTLE VIGNETTE
  // ------------------------------------------------------------
 const renderPipeline = new THREE.RenderPipeline(renderer);
+// RenderPipeline applies the renderer ACES transform and sRGB conversion once at output.
+renderPipeline.outputColorTransform = true;
 
 // Generate view-space normals and depth for ground-truth ambient occlusion.
 const normalDepthPass = pass(scene,camera);
@@ -912,7 +914,7 @@ function simulatePhysics(delta){
 
   forwardVector.set(0,0,1).applyQuaternion(car.quaternion);
   car.position.addScaledVector(forwardVector,speed*delta);
-  updateWheelRigs(wheels,speed,delta,steering,keys.brake,slipIntensity,maxSteerAngle);
+  updateWheelRigs(wheels,speed,delta,steering,keys.brake,slipIntensity,Math.PI/6,keys.gas);
   tailMaterial.emissiveIntensity=keys.brake?3.2:0.18;
 
   // Emit effects only when cornering demand exceeds the grip threshold.
@@ -994,6 +996,7 @@ function animationFrame(){
     camera.lookAt(car.position.x,car.position.y+.65,car.position.z);
   }
   weatherManager.update(frameDelta,camera,car,speed);
+  lampMat.emissiveIntensity=weatherManager.name==="night"?2.8:.8;
   renderPipeline.render();
   if(gameStarted){car.position.copy(simulatedCarPosition);car.rotation.y=simulatedCarYaw;}
   if(!firstFrameRendered){firstFrameRendered=true;finishLoadingScreen();}
