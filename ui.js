@@ -1,5 +1,11 @@
 // Mobile-first race menu, preferences, and performance overlay.
 export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="sunny",initialLow=false}) {
+  try {
+    initialWeather=localStorage.getItem("race-weather")||initialWeather;
+    const savedQuality=localStorage.getItem("race-quality");
+    if(savedQuality==="low")initialLow=true;
+    if(savedQuality==="high")initialLow=false;
+  } catch(error) { console.warn("[UI] Could not read saved preferences.",error); }
   const style=document.createElement("style");
   style.textContent=`
   #raceMenu{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 18px env(safe-area-inset-bottom);background:linear-gradient(130deg,rgba(4,11,18,.94),rgba(14,27,37,.82));color:#fff;font-family:Arial,sans-serif}
