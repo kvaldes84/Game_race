@@ -154,6 +154,7 @@ const backendName=/WebGPU/i.test(backendType)?"WebGPU":/WebGL/i.test(backendType
 console.info("[Renderer] Active backend:", backendName);
 const graphicsDevice = renderer.backend?.device;
 if (graphicsDevice?.lost) graphicsDevice.lost.then(info => {
+  renderer.setAnimationLoop(null);
   console.error("[Renderer] Graphics device lost:", info);
   const lost=document.createElement("div");
   lost.style.cssText="position:fixed;inset:0;z-index:100000;display:grid;place-content:center;padding:28px;background:#080d12;color:white;font:16px/1.5 Arial;text-align:center";
@@ -972,7 +973,7 @@ const ui=mountGameUI({
   onStart(){gameStarted=true;accumulator=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
   onWeather(name){weatherManager.applyWeather(name,{transition:1.8});},
   onQuality(enabled){setLowQuality(enabled);},
-  onMenu(){gameStarted=false;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);}
+  onMenu(){gameStarted=false;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);tailMaterial.emissiveIntensity=.18;}
 });
 
 function animationFrame(){
@@ -1015,7 +1016,7 @@ function animationFrame(){
 }
 renderer.setAnimationLoop(animationFrame);
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){accumulator=0;renderer.setAnimationLoop(null);}
+  if(document.hidden){accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);renderer.setAnimationLoop(null);}
   else{timer.reset();renderer.setAnimationLoop(animationFrame);}
 });
 // Phone-friendly mode lowers render resolution, shadow-map cost and texture filtering.
