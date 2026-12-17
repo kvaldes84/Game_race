@@ -649,6 +649,25 @@ if (wheelIslands.length !== 4) {
 
 car.position.set(roadRadius,0,0);
 
+// Two compact spotlights and emissive tail lamps. The imported GLB contains
+// no separate brake-light nodes, so these are added as small visual elements.
+const headlights=[];
+for(const side of [-1,1]){
+  const lamp=new THREE.SpotLight(0xe4f0ff,0,95,0.42,0.72,1.4);
+  lamp.position.set(side*.55,.82,1.85);
+  const target=new THREE.Object3D();target.position.set(side*.55,.45,18);
+  car.add(lamp);car.add(target);lamp.target=target;headlights.push(lamp);
+}
+const tailMaterial=new THREE.MeshStandardMaterial({color:0x320406,emissive:0xff1018,emissiveIntensity:.18,roughness:.35});
+for(const side of [-1,1]){
+  const tail=new THREE.Mesh(new THREE.BoxGeometry(.42,.13,.055),tailMaterial);
+  tail.position.set(side*.62,.82,-2.08);car.add(tail);
+}
+const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,lowQuality:()=>lowQuality});
+let savedWeather="sunny";
+try{savedWeather=localStorage.getItem("race-weather")||"sunny";}catch(error){console.warn("[UI] Local preferences unavailable.",error);}
+weatherManager.applyWeather(savedWeather,{transition:0});
+
 // ------------------------------------------------------------
 // ------------------------------------------------------------
 // TRACK FURNITURE: LIGHT POLES AND TIERED GRANDSTANDS
