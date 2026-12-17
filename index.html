@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Three.js WebGPU Racing Game</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23343b40'/%3E%3Cpath d='M5 22h22l-3-9H8z' fill='%23d52b2b'/%3E%3C/svg%3E">
 <!-- Error check on webpage -->
@@ -36,7 +36,7 @@ window.addEventListener('error', function (e) {
 </script>
 <style>
 *{box-sizing:border-box}
-body{margin:0;overflow:hidden;background:#9eb6c4;font-family:Arial,sans-serif;touch-action:none}
+body{margin:0;overflow:hidden;background:#9eb6c4;font-family:Arial,sans-serif;touch-action:none;overscroll-behavior:none} canvas{touch-action:none} button{-webkit-tap-highlight-color:transparent}
 canvas{display:block}
 #hud{position:fixed;top:15px;left:15px;z-index:5;color:#fff;background:rgba(8,15,20,.72);padding:12px 16px;border:1px solid rgba(255,255,255,.2);border-radius:8px;font-size:14px;line-height:1.6;pointer-events:none;text-shadow:0 1px 2px #000}
 #qualityToggle{pointer-events:auto;margin-top:7px;padding:6px 9px;border:1px solid rgba(255,255,255,.55);border-radius:5px;background:rgba(255,255,255,.12);color:#fff;font-size:12px;cursor:pointer}
@@ -81,6 +81,9 @@ import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { buildSurfaceMaterial, buildBlendedGroundMaterial } from "./ground-materials.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { logCarHierarchy, createWheelRig, updateWheelRigs } from "./vehicle.js";
+import { WeatherManager } from "./weather.js";
+import { mountGameUI } from "./ui.js";
 
 // ------------------------------------------------------------
 // ASSET PROGRESS UI AND SHARED LOADING MANAGER
@@ -126,7 +129,7 @@ scene.fog = new THREE.Fog(0xb7c7c9, 650, 2300);
 
 let lowQuality = window.matchMedia('(pointer: coarse)').matches;
 const renderer = new THREE.WebGPURenderer({ antialias: true });
-renderer.setPixelRatio(lowQuality ? 1 : Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(lowQuality ? 1.25 : Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -139,16 +142,17 @@ await renderer.init();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.1, 5000);
 camera.position.set(0, 8, 14);
 
-scene.add(new THREE.HemisphereLight(0xdcecff, 0x526044, 0.8));
+const ambientLight = new THREE.HemisphereLight(0xdcecff, 0x526044, 0.8);
+scene.add(ambientLight);
 
 const sunlight = new THREE.DirectionalLight(0xfff0d8, 2.7);
 sunlight.castShadow = true;
 sunlight.shadow.mapSize.set(2048,2048);
 // Keep the high-resolution shadow map focused on the area around the car.
-sunlight.shadow.camera.left = -110;
-sunlight.shadow.camera.right = 110;
-sunlight.shadow.camera.top = 110;
-sunlight.shadow.camera.bottom = -110;
+sunlight.shadow.camera.left = -58;
+sunlight.shadow.camera.right = 58;
+sunlight.shadow.camera.top = 58;
+sunlight.shadow.camera.bottom = -58;
 sunlight.shadow.camera.near = 1;
 sunlight.shadow.camera.far = 300;
 sunlight.shadow.bias = -0.00012;
