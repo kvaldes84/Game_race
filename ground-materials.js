@@ -16,12 +16,12 @@ async function tryLoad(url, { srgb = false, manager = null } = {}) {
   if (!url) return null;
   try {
     const { standard, exr } = loaders(manager);
-    const t = /\\.exr(?:$|[?#])/i.test(url)
+    const t = /\.exr(?:$|[?#])/i.test(url)
       ? await exr.loadAsync(url)
       : await standard.loadAsync(url);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = renderer?.getMaxAnisotropy?.() ?? 8;
+    t.anisotropy = 4;
     return t;
   } catch (e) {
     console.warn('Optional map not loaded:', url);
