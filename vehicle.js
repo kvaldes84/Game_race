@@ -36,9 +36,10 @@ export function createWheelRig({ mesh, center, front, parent }) {
   const p = mesh.geometry?.attributes?.position;
   let radius = 0;
   if (p) {
+    const rotated = new THREE.Vector3();
     for (let i=0; i<p.count; i++) {
-      const y=p.getY(i), z=p.getZ(i);
-      radius=Math.max(radius,Math.hypot(y,z));
+      rotated.set(p.getX(i),p.getY(i),p.getZ(i)).applyQuaternion(mesh.quaternion);
+      radius=Math.max(radius,Math.hypot(rotated.y,rotated.z));
     }
   }
   if (!(radius > 0.05 && radius < 1.5)) {
@@ -61,6 +62,7 @@ export function updateWheelRigs(wheels, signedSpeed, delta, steeringInput, brake
       wheel.steerAngle = THREE.MathUtils.damp(wheel.steerAngle,targetSteer,11,delta);
       wheel.steeringPivot.rotation.y = wheel.steerAngle;
     }
-    if (wheel.radius > 0.05) wheel.spinPivot.rotation.x -= rollingSpeed * delta / wheel.radius;
+    const spinPivot=wheel.spinPivot || wheel.pivot;
+    if (spinPivot && wheel.radius > 0.05) spinPivot.rotation.x -= rollingSpeed * delta / wheel.radius;
   }
 }
