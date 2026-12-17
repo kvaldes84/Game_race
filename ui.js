@@ -1,5 +1,5 @@
 // Mobile-first race menu, preferences, and performance overlay.
-export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="sunny",initialLow=false}) {
+export function mountGameUI({onStart,onWeather,onQuality,onMenu,onAudioMute=()=>{},onAudioVolume=()=>{},initialWeather="sunny",initialLow=false,initialMuted=false,initialVolume=0.32}) {
   try {
     initialWeather=localStorage.getItem("race-weather")||initialWeather;
     const savedQuality=localStorage.getItem("race-quality");
@@ -16,6 +16,11 @@ export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="
   .weatherChoice{min-height:78px;border:1px solid #ffffff30;border-radius:12px;background:#ffffff0c;color:white;font-weight:700;font-size:13px;touch-action:manipulation}
   .weatherChoice[aria-pressed=true]{border:2px solid #ff655c;background:#ff655c22;box-shadow:inset 0 0 0 1px #ff655c}
   #raceActions{display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap}
+  #audioHud{position:fixed;z-index:35;top:calc(env(safe-area-inset-top) + 12px);right:64px;display:flex;gap:7px;align-items:center;padding:6px 8px;border:1px solid #ffffff55;border-radius:12px;background:#07111ccc;color:white}
+  #muteAudio{min-width:76px;min-height:48px;padding:0 12px;border:1px solid #ffffff55;border-radius:9px;background:#ffffff16;color:white;font-weight:800;touch-action:manipulation}
+  #audioVolume{width:92px;min-height:40px;accent-color:#ff655c;touch-action:pan-x}
+  #audioHud label{font:10px Arial,sans-serif;color:#d4e0e7}
+  @media(max-width:520px){#audioHud{right:10px;top:calc(env(safe-area-inset-top) + 62px)}#audioVolume{width:76px}}
   #startRace{flex:1;min-height:56px;border:0;border-radius:12px;background:#e63c35;color:white;font-size:17px;font-weight:900;letter-spacing:.04em;touch-action:manipulation}
   #qualityChoice{min-height:48px;padding:0 16px;border:1px solid #ffffff55;border-radius:10px;background:#ffffff12;color:white;font-weight:700;touch-action:manipulation}
   #raceMenuHint{margin-top:16px;color:#93a6b2;font-size:11px;line-height:1.5}
@@ -31,8 +36,11 @@ export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="
   <button class="weatherChoice" data-weather="sunny" aria-pressed="true">☀ SUNNY</button><button class="weatherChoice" data-weather="foggy" aria-pressed="false">FOGGY</button><button class="weatherChoice" data-weather="rainy" aria-pressed="false">RAINY</button><button class="weatherChoice" data-weather="night" aria-pressed="false">NIGHT</button></div><div id="raceActions"><button id="startRace">START RACE</button><button id="qualityChoice" type="button">QUALITY: HIGH</button></div><div id="raceMenuHint">PC: WASD / arrow keys to drive · P toggles performance data<br>Mobile: hold the on-screen controls. Landscape gives the widest view.</div></div>`;
   const back=document.createElement("button"); back.id="backMenu"; back.type="button"; back.title="Back to menu"; back.setAttribute("aria-label","Back to menu"); back.textContent="☰";
   const debug=document.createElement("div"); debug.id="perfDebug"; debug.hidden=true;
-  document.body.append(menu,back,debug);
-  let weather=initialWeather, low=initialLow, started=false;
+  const audioHud=document.createElement("div");audioHud.id="audioHud";
+  audioHud.innerHTML='<button id="muteAudio" type="button" aria-pressed="false">SOUND: ON</button><label for="audioVolume">VOL</label><input id="audioVolume" type="range" min="0" max="1" step="0.01" value="0.32" aria-label="Master volume">';
+  document.body.append(menu,back,debug,audioHud);
+  let weather=initialWeather,low=initialLow,started=false,muted=!!initialMuted,volume=Math.max(0,Math.min(1,Number(initialVolume)||0));
+  try{const m=localStorage.getItem("race-muted"),v=localStorage.getItem("race-volume");if(m!==null)muted=m==="1";if(v!==null&&Number.isFinite(Number(v)))volume=Math.max(0,Math.min(1,Number(v)));}catch(error){console.warn("[UI] Audio preferences unavailable.",error);}
   const save=()=>{try{localStorage.setItem("race-weather",weather);localStorage.setItem("race-quality",low?"low":"high");}catch(e){console.warn("[UI] Preferences could not be saved.",e);}};
   const selectWeather=name=>{weather=name;menu.querySelectorAll("[data-weather]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.weather===weather)));save();onWeather(weather);};
   menu.querySelectorAll("[data-weather]").forEach(b=>b.addEventListener("click",()=>selectWeather(b.dataset.weather)));
@@ -41,19 +49,16 @@ export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="
   qualityButton.addEventListener("click",()=>{low=!low;paintQuality();save();onQuality(low);});
   menu.querySelector("#startRace").addEventListener("click",()=>{
     started=true;menu.hidden=true;back.classList.add("visible");
-    try{
-      const C=window.AudioContext||window.webkitAudioContext;
-      if(C){
-        const ctx=window.__raceAudioContext||(window.__raceAudioContext=new C());
-        if(ctx.state==="suspended")ctx.resume().catch(e=>console.warn("[Audio] Audio context could not resume.",e));
-      }
-    }catch(e){console.warn("[Audio] Audio could not be unlocked on this device.",e);}
-    onStart();
+    onStart(); // AudioManager creates/resumes AudioContext synchronously in this gesture.
   });
   back.addEventListener("click",()=>{started=false;menu.hidden=false;back.classList.remove("visible");onMenu();});
+  const muteButton=audioHud.querySelector("#muteAudio"),volumeInput=audioHud.querySelector("#audioVolume");
+  const paintAudio=()=>{muteButton.textContent=muted?"SOUND: OFF":"SOUND: ON";muteButton.setAttribute("aria-pressed",String(muted));volumeInput.value=String(volume);};
+  muteButton.addEventListener("click",()=>{muted=!muted;try{localStorage.setItem("race-muted",muted?"1":"0");}catch{}paintAudio();onAudioMute(muted);});
+  volumeInput.addEventListener("input",()=>{volume=Math.max(0,Math.min(1,Number(volumeInput.value)));try{localStorage.setItem("race-volume",String(volume));}catch{}onAudioVolume(volume);});
   let taps=0,lastTap=0;
   document.addEventListener("pointerdown",e=>{if(e.pointerType!=="touch")return;const now=performance.now();taps=now-lastTap<420?taps+1:1;lastTap=now;if(taps>=3){debug.hidden=!debug.hidden;taps=0;}},{passive:true});
   window.addEventListener("keydown",e=>{if(e.key.toLowerCase()==="p"&&!e.repeat)debug.hidden=!debug.hidden;});
-  paintQuality();selectWeather(weather);onQuality(low);
-  return {showMenu(){started=false;menu.hidden=false;back.classList.remove("visible");},hideMenu(){started=true;menu.hidden=true;back.classList.add("visible");},get started(){return started;},get weather(){return weather;},get lowQuality(){return low;},setDebug(v){debug.textContent=v;},get debugVisible(){return !debug.hidden;}};
+  paintQuality();paintAudio();selectWeather(weather);onQuality(low);onAudioMute(muted);onAudioVolume(volume);
+  return {showMenu(){started=false;menu.hidden=false;back.classList.remove("visible");},hideMenu(){started=true;menu.hidden=true;back.classList.add("visible");},get started(){return started;},get weather(){return weather;},get lowQuality(){return low;},setDebug(v){debug.textContent=v;},get debugVisible(){return !debug.hidden;},get muted(){return muted;},get volume(){return volume;}};
 }
