@@ -2,16 +2,16 @@
 import * as THREE from "three/webgpu";
 
 const PRESETS = {
-  sunny: { fog:0xb7c7c9, density:0.00010, sun:2.7, sunColor:0xfff0d8, sunDir:[-0.48,0.78,0.42], ambient:0.8, ambientColor:0xdcecff, groundColor:0x526044, bloom:0, env:1.0, exposure:1.0, sky:0x91b4cb, head:false, rain:0, grip:1.0, shadows:true },
-  foggy: { fog:0x9eafb3, density:0.0020, sun:0.48, sunColor:0xc5d0d4, sunDir:[-0.35,0.62,0.70], ambient:0.48, ambientColor:0xc5d0d4, groundColor:0x59636a, bloom:0, env:0.42, exposure:1.08, sky:0x9eafb3, head:true, rain:0, grip:1.0, shadows:false },
-  rainy: { fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, sunDir:[-0.22,0.94,0.28], ambient:0.4, ambientColor:0x9ca8ae, groundColor:0x414b53, bloom:0, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:0.85, shadows:false },
-  night: { fog:0x07101e, density:0.00022, sun:0.10, sunColor:0x9cb9ed, sunDir:[-0.3,0.9,0.2], ambient:0.12, ambientColor:0x7894cf, groundColor:0x111a35, bloom:0, env:0.12, exposure:1.35, sky:0x030817, head:true, rain:0, grip:1.0, shadows:false }
+  sunny: { fog:0xb7c7c9, density:0.00010, sun:2.7, sunColor:0xfff0d8, sunDir:[-0.48,0.78,0.42], ambient:0.8, ambientColor:0xdcecff, groundColor:0x526044, bloom:0, stars:0, env:1.0, exposure:1.0, sky:0x91b4cb, head:false, rain:0, grip:1.0, shadows:true },
+  foggy: { fog:0x9eafb3, density:0.0020, sun:0.48, sunColor:0xc5d0d4, sunDir:[-0.35,0.62,0.70], ambient:0.48, ambientColor:0xc5d0d4, groundColor:0x59636a, bloom:0.12, stars:0, env:0.42, exposure:1.08, sky:0x9eafb3, head:true, rain:0, grip:1.0, shadows:false },
+  rainy: { fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, sunDir:[-0.22,0.94,0.28], ambient:0.4, ambientColor:0x9ca8ae, groundColor:0x414b53, bloom:0.06, stars:0, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:0.85, shadows:false },
+  night: { fog:0x07101e, density:0.00022, sun:0.10, sunColor:0x9cb9ed, sunDir:[-0.3,0.9,0.2], ambient:0.12, ambientColor:0x7894cf, groundColor:0x111a35, bloom:0.22, stars:1, env:0.12, exposure:1.35, sky:0x030817, head:true, rain:0, grip:1.0, shadows:false }
 };
 
 export class WeatherManager {
-  constructor({scene,renderer,sunlight,ambient,hdrTexture,roadMaterial,headlights,lowQuality=()=>false}) {
+  constructor({scene,renderer,sunlight,ambient,hdrTexture,roadMaterial,headlights,bloomUniform,lowQuality=()=>false}) {
     this.scene=scene; this.renderer=renderer; this.sunlight=sunlight; this.ambient=ambient;
-    this.hdrTexture=hdrTexture; this.roadMaterial=roadMaterial; this.headlights=headlights;
+    this.hdrTexture=hdrTexture; this.roadMaterial=roadMaterial; this.headlights=headlights;this.bloomUniform=bloomUniform;
     this.lowQuality=lowQuality; this.name="sunny"; this.grip=1;
     this.current={...PRESETS.sunny}; this.from={...this.current}; this.target={...this.current};
     this.elapsed=1; this.duration=1;
@@ -34,6 +34,18 @@ export class WeatherManager {
       x:(Math.random()-.5)*90, y:Math.random()*55+8, z:(Math.random()-.5)*90
     }));
     this.dummy=new THREE.Object3D();
+    const starPositions=new Float32Array(900*3);
+    for(let i=0;i<900;i++){
+      const y=Math.random()*2-1,angle=Math.random()*Math.PI*2;
+      const radial=Math.sqrt(1-y*y),radius=1800;
+      starPositions[i*3]=Math.cos(angle)*radial*radius;
+      starPositions[i*3+1]=y*radius;
+      starPositions[i*3+2]=Math.sin(angle)*radial*radius;
+    }
+    const starGeometry=new THREE.BufferGeometry();
+    starGeometry.setAttribute("position",new THREE.BufferAttribute(starPositions,3));
+    const starMaterial=new THREE.PointsMaterial({color:0xdce8ff,size:1.5,sizeAttenuation:true,transparent:true,opacity:0,depthWrite:false});
+    this.starField=new THREE.Points(starGeometry,starMaterial);this.starField.frustumCulled=false;this.scene.add(this.starField);
     this.headlights.forEach(light=>{light.visible=false;});
     this.applyWeather("sunny",{transition:0});
   }
@@ -55,11 +67,13 @@ export class WeatherManager {
   update(delta,camera,car,speed=0) {
     this.elapsed=Math.min(this.duration,this.elapsed+delta);
     const t=THREE.MathUtils.smoothstep(this.elapsed/this.duration,0,1);
-    for(const k of ["density","sun","ambient","env","exposure","grip","bloom","rain"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
+    for(const k of ["density","sun","ambient","env","exposure","grip","bloom","rain","stars"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
     this.fog.color.copy(this.fogFrom).lerp(this.fogTo,t);this.fog.density=this.current.density;
     this.skyColor.copy(this.skyFrom).lerp(this.skyTo,t);
     this.sunlight.intensity=this.current.sun;this.sunlight.color.copy(this.sunFrom).lerp(this.sunTo,t);this.sunDirection.copy(this.sunDirectionFrom).lerp(this.sunDirectionTarget,t).normalize();
     this.ambient.intensity=this.current.ambient;this.ambient.color.copy(this.ambientFrom).lerp(this.ambientTo,t);this.ambient.groundColor.copy(this.groundFrom).lerp(this.groundTo,t);
+    if(this.bloomUniform)this.bloomUniform.value=this.current.bloom;
+    this.starField.visible=this.current.stars>0.01;this.starField.material.opacity=.85*this.current.stars;this.starField.position.copy(camera.position);
     this.scene.environmentIntensity=this.current.env;this.renderer.toneMappingExposure=this.current.exposure;
     this.grip=this.current.grip;
     this.sunlight.position.copy(car.position).addScaledVector(this.sunDirection,250);
@@ -67,7 +81,7 @@ export class WeatherManager {
     const headBlend=THREE.MathUtils.lerp(this.from.head?1:0,this.target.head?1:0,t);
     for(const light of this.headlights){light.intensity=1100*headBlend;light.visible=headBlend>0.01;}
     const shadowState=!!this.target.shadows;
-    if(this.sunlight.castShadow!==shadowState){this.sunlight.castShadow=shadowState;this.sunlight.shadow.needsUpdate=true;}
+    if(t>=0.98&&this.sunlight.castShadow!==shadowState){this.sunlight.castShadow=shadowState;this.sunlight.shadow.needsUpdate=true;}
     this.rainMaterial.opacity=.36*this.current.rain;
     if(this.current.rain>0.01){
       this.rain.count=this.lowQuality()?1500:4000;this.rain.visible=true;
