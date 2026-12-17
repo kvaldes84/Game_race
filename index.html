@@ -659,12 +659,12 @@ for(const side of [-1,1]){
   const lamp=new THREE.SpotLight(0xe4f0ff,1100,95,0.42,0.72,1.4);
   lamp.position.set(side*.55,.82,1.85);
   const target=new THREE.Object3D();target.position.set(side*.55,.45,18);
-  car.add(lamp);car.add(target);lamp.target=target;headlights.push(lamp);
+  bodyVisual.add(lamp);bodyVisual.add(target);lamp.target=target;headlights.push(lamp);
 }
 const tailMaterial=new THREE.MeshStandardMaterial({color:0x320406,emissive:0xff1018,emissiveIntensity:.18,roughness:.35});
 for(const side of [-1,1]){
   const tail=new THREE.Mesh(new THREE.BoxGeometry(.42,.13,.055),tailMaterial);
-  tail.position.set(side*.62,.82,-2.08);car.add(tail);
+  tail.position.set(side*.62,.82,-2.08);bodyVisual.add(tail);
 }
 const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,bloomUniform:bloomStrength,lowQuality:()=>lowQuality});
 let savedWeather="sunny";
