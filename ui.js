@@ -6,10 +6,11 @@ export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="
     if(savedQuality==="low")initialLow=true;
     if(savedQuality==="high")initialLow=false;
   } catch(error) { console.warn("[UI] Could not read saved preferences.",error); }
+  if(!["sunny","foggy","rainy","night"].includes(initialWeather))initialWeather="sunny";
   const style=document.createElement("style");
   style.textContent=`
   #raceMenu{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 18px env(safe-area-inset-bottom);background:linear-gradient(130deg,rgba(4,11,18,.94),rgba(14,27,37,.82));color:#fff;font-family:Arial,sans-serif}
-  #raceMenu[hidden]{display:none} #racePanel{width:min(620px,100%);max-height:94dvh;overflow:auto;padding:clamp(20px,4vw,34px);border:1px solid #ffffff30;border-radius:18px;background:#07111cdd;box-shadow:0 24px 90px #0009}
+  #raceMenu[hidden]{display:none} #racePanel{width:min(620px,100%);max-height:94vh;max-height:94dvh;overflow:auto;padding:clamp(20px,4vw,34px);border:1px solid #ffffff30;border-radius:18px;background:#07111cdd;box-shadow:0 24px 90px #0009}
   #raceEyebrow{font-size:11px;letter-spacing:.28em;color:#ff6b61;font-weight:800} #raceTitle{font-size:clamp(34px,8vw,62px);line-height:.95;margin:12px 0 8px;font-weight:900;font-style:italic;letter-spacing:.035em}
   #raceSub{color:#b8c7d0;font-size:13px;margin-bottom:24px} #weatherChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
   .weatherChoice{min-height:78px;border:1px solid #ffffff30;border-radius:12px;background:#ffffff0c;color:white;font-weight:700;font-size:13px;touch-action:manipulation}
@@ -26,7 +27,7 @@ export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="
   `;
   document.head.append(style);
   const menu=document.createElement("section"); menu.id="raceMenu"; menu.setAttribute("aria-label","Race setup");
-  menu.innerHTML=`<div id="racePanel"><div id="raceEyebrow">GRID START // CIRCUIT SERIES</div><div id="raceTitle">RACE MODE</div><div id="raceSub">Choose conditions, then take your place on the grid.</div><div id="weatherChoices">
+  menu.innerHTML=`<div id="racePanel"><div id="raceEyebrow">GRID START // CIRCUIT SERIES</div><div id="raceTitle">GRID RACER</div><div id="raceSub">Choose conditions, then take your place on the grid.</div><div id="weatherChoices">
   <button class="weatherChoice" data-weather="sunny" aria-pressed="true">☀ SUNNY</button><button class="weatherChoice" data-weather="foggy" aria-pressed="false">FOGGY</button><button class="weatherChoice" data-weather="rainy" aria-pressed="false">RAINY</button><button class="weatherChoice" data-weather="night" aria-pressed="false">NIGHT</button></div><div id="raceActions"><button id="startRace">START RACE</button><button id="qualityChoice" type="button">QUALITY: HIGH</button></div><div id="raceMenuHint">PC: WASD / arrow keys to drive · P toggles performance data<br>Mobile: hold the on-screen controls. Landscape gives the widest view.</div></div>`;
   const back=document.createElement("button"); back.id="backMenu"; back.type="button"; back.title="Back to menu"; back.setAttribute("aria-label","Back to menu"); back.textContent="☰";
   const debug=document.createElement("div"); debug.id="perfDebug"; debug.hidden=true;
