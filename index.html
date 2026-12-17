@@ -529,6 +529,7 @@ function disposeVehicleTree(root) {
     if (object.geometry) object.geometry.dispose();
     const materials = Array.isArray(object.material) ? object.material : (object.material ? [object.material] : []);
     for (const material of materials) {
+      if(material===tailMaterial||material===tailHousingMaterial)continue;
       for (const value of Object.values(material)) if (value && value.isTexture) value.dispose();
       material.dispose();
     }
