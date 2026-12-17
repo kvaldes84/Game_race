@@ -103,6 +103,14 @@ const loadingFill = document.getElementById("loadingFill");
 const loadingPercent = document.getElementById("loadingPercent");
 const loadingStage = document.getElementById("loadingStage");
 const loadingStatus = document.getElementById("loadingStatus");
+
+// Resolve quality before calculating the loading manager's expected asset count.
+let lowQuality = window.matchMedia('(pointer: coarse)').matches;
+try {
+  const savedQuality=localStorage.getItem("race-quality");
+  if(savedQuality==="low")lowQuality=true;
+  else if(savedQuality==="high")lowQuality=false;
+} catch(error) { console.warn("[UI] Saved quality preference unavailable.",error); }
 let displayedProgress = 4;
 let completedAssetLoads = 0;
 // Low mode initially loads colour maps and the blend mask only.
@@ -136,12 +144,6 @@ function finishLoadingScreen() {
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xb7c7c9, 650, 2300);
 
-let lowQuality = window.matchMedia('(pointer: coarse)').matches;
-try {
-  const savedQuality=localStorage.getItem("race-quality");
-  if(savedQuality==="low")lowQuality=true;
-  else if(savedQuality==="high")lowQuality=false;
-} catch(error) { console.warn("[UI] Saved quality preference unavailable.",error); }
 const bloomStrength=uniform(0);
 const ssrWeatherStrength=uniform(0);
 const renderer = new THREE.WebGPURenderer({ antialias: true });
