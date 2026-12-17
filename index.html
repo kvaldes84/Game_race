@@ -501,24 +501,44 @@ moundInstances.castShadow=true;moundInstances.receiveShadow=true;scene.add(mound
 // ------------------------------------------------------------
 const VEHICLE_PROFILES = {
   bmw: {
-    mass:1960, wheelRadius:.35, gears:[5.000,3.200,2.143,1.720,1.313,1.000,.823,.640], finalDrive:3.15,
+    dimensions:{length:4.867,width:1.907,height:1.362}, wheelbase:2.827,
+    mass:1960, frontWeight:.55, cgHeight:.50, wheelRadius:.35,
+    gears:[5.000,3.200,2.143,1.720,1.313,1.000,.823,.640], finalDrive:3.15,
     idleRpm:700, redlineRpm:7000, shiftTime:.13,
-    torque:[[700,450],[1800,750],[5800,750],[6500,700],[7000,580]],
-    cd:.33, frontalArea:2.3, tireMu:1.12, launchG:.98, brakeDecel:11.8, maxSpeed:84.7,
+    // BMW's 750 Nm plateau ends at 5,860 rpm; 732 Nm at 6,000 rpm
+    // reconciles the published 617 hp peak with the torque curve.
+    torque:[[700,450],[1800,750],[5860,750],[6000,732],[6500,660],[7000,580]],
+    cd:.34, frontalArea:2.3, tireMu:1.12, skidpadG:1.03,
+    launchG:.98, brakeDecel:11.8, maxSpeed:84.7,
+    maxSteerAngle:.50, steeringResponse:3.1, lateralDamping:12.0,
+    pitchGain:.0060, rollGain:.0035,
     drive:"AWD", frontDriveShare:.40
   },
   gt40: {
-    mass:1075, wheelRadius:.31, gears:[2.23,1.53,1.21,1.00,.81], finalDrive:3.44,
+    dimensions:{length:4.19,width:1.778,height:1.029}, wheelbase:2.413,
+    mass:1075, frontWeight:.43, cgHeight:.40, wheelRadius:.31,
+    gears:[2.23,1.53,1.21,1.00,.81], finalDrive:3.44,
     idleRpm:900, redlineRpm:7000, shiftTime:.30,
+    // 536 Nm peak is an estimate; 504 Nm at 6,000 rpm corresponds
+    // to the documented 425 bhp output.
     torque:[[900,300],[2500,420],[5000,536],[6000,504],[7000,430]],
-    cd:.40, frontalArea:1.6, tireMu:1.00, launchG:.68, brakeDecel:8.35, maxSpeed:89.0,
+    cd:.40, frontalArea:1.6, tireMu:1.00, skidpadG:.90,
+    launchG:.68, brakeDecel:8.35, maxSpeed:89.0,
+    maxSteerAngle:.52, steeringResponse:2.6, lateralDamping:10.5,
+    pitchGain:.0055, rollGain:.0028,
     drive:"RWD", frontDriveShare:0
   },
   supra: {
-    mass:1510, wheelRadius:.32, gears:[3.827,2.360,1.685,1.312,1.000,.793], finalDrive:3.266,
+    dimensions:{length:4.52,width:1.81,height:1.275}, wheelbase:2.550,
+    mass:1510, frontWeight:.53, cgHeight:.50, wheelRadius:.32,
+    gears:[3.827,2.360,1.685,1.312,1.000,.793], finalDrive:3.266,
     idleRpm:750, redlineRpm:7000, shiftTime:.25,
-    torque:[[750,240],[2000,310],[3600,435],[4500,435],[6000,400],[7000,330]],
-    cd:.32, frontalArea:1.95, tireMu:1.00, launchG:.58, brakeDecel:9.7, maxSpeed:69.4,
+    // JDM RZ calibration: 280 PS and approximately 431 Nm at 3,600 rpm.
+    torque:[[750,240],[2000,310],[3600,431],[4500,410],[5600,353],[7000,290]],
+    cd:.32, frontalArea:1.95, tireMu:1.00, skidpadG:.95,
+    launchG:.58, brakeDecel:9.7, maxSpeed:69.4,
+    maxSteerAngle:.51, steeringResponse:2.9, lateralDamping:11.0,
+    pitchGain:.0058, rollGain:.0032,
     drive:"RWD", frontDriveShare:0
   }
 };
@@ -608,7 +628,7 @@ function addVehicleLamps(target, bounds) {
   // Rear lamps are supplied by each GLB. Do not overlay generic procedural
   // tail-light rectangles on top of model-specific taillight geometry.
 }
-function normalizeImportedCar(gltf, target, wheelList) {
+function normalizeImportedCar(gltf, target, wheelList, profile) {
   const importedRoot=gltf.scene;
   importedRoot.updateMatrixWorld(true);
   logCarHierarchy(importedRoot);
@@ -623,7 +643,8 @@ function normalizeImportedCar(gltf, target, wheelList) {
     size=bounds.getSize(new THREE.Vector3());
   }
   const length=Math.max(size.z, size.x);
-  const scale=4.2/length;
+  const referenceLength=profile?.dimensions?.length||4.2;
+  const scale=referenceLength/length;
   const center=bounds.getCenter(new THREE.Vector3());
   const normalizedModel=new THREE.Group();
   normalizedModel.name="NormalizedVehicleModel";
@@ -657,18 +678,20 @@ function normalizeImportedCar(gltf, target, wheelList) {
     ? namedWheelMeshes.slice()
     : [];
   for(const mesh of wheelCandidates){
+    // Use the fully normalized mesh transform. Computing pivots before model
+    // scaling detaches the wheels at unscaled coordinates (the Supra bug).
     mesh.updateMatrixWorld(true);
     const worldMatrix=mesh.matrixWorld.clone();
     const wheelBounds=new THREE.Box3().setFromObject(mesh);
     const center=wheelBounds.getCenter(new THREE.Vector3());
     const wheelSize=wheelBounds.getSize(new THREE.Vector3());
-    const pivot=new THREE.Group();
     const front=center.z>0;
     const steeringPivot=front?new THREE.Group():null;
     const spinPivot=new THREE.Group();
     const anchor=steeringPivot||spinPivot;
     anchor.position.copy(center);
     if(steeringPivot){target.add(steeringPivot);steeringPivot.add(spinPivot);}else target.add(spinPivot);
+    anchor.updateMatrixWorld(true);
     spinPivot.updateMatrixWorld(true);
     mesh.parent.remove(mesh);
     const localMatrix=spinPivot.matrixWorld.clone().invert().multiply(worldMatrix);
@@ -681,7 +704,22 @@ function normalizeImportedCar(gltf, target, wheelList) {
   if(wheelCandidates.length!==4){
     console.info("[Vehicle] No complete set of four explicitly named wheel meshes; preserving imported wheel geometry without wheel animation.",{namedWheelMeshes:namedWheelMeshes.length});
   }
-  const finalBounds=new THREE.Box3().setFromObject(normalizedModel);
+  target.updateMatrixWorld(true);
+  const finalBounds=new THREE.Box3().setFromObject(target);
+  const measured=finalBounds.getSize(new THREE.Vector3());
+  const expected=profile?.dimensions;
+  if(expected){
+    for(const [axis,label] of [["x","width"],["y","height"],["z","length"]]){
+      const targetValue=expected[label];
+      const error=Math.abs(measured[axis]-targetValue)/targetValue;
+      if(error>.08)console.warn("[Vehicle] GLB dimension differs from reference by more than 8%.",{model:profile.name||"selected car",dimension:label,measured:measured[axis],expected:targetValue,errorPercent:(error*100).toFixed(1)});
+    }
+  }
+  if(wheelList.length===4&&profile?.wheelRadius){
+    const measuredRadius=wheelList.reduce((sum,w)=>sum+w.radius,0)/wheelList.length;
+    const error=Math.abs(measuredRadius-profile.wheelRadius)/profile.wheelRadius;
+    if(error>.05)console.warn("[Vehicle] GLB wheel radius differs from the physics profile by more than 5%.",{measuredRadius,profileRadius:profile.wheelRadius,errorPercent:(error*100).toFixed(1)});
+  }
   if(meshCount===0)throw new Error("The selected GLB contains no mesh objects.");
   return {model:normalizedModel,bounds:finalBounds,meshCount};
 }
@@ -694,7 +732,7 @@ async function loadCarModel(modelKey) {
   const nextWheels=[];
   let result;
   try {
-    result=normalizeImportedCar(gltf,nextVisual,nextWheels);
+    result=normalizeImportedCar(gltf,nextVisual,nextWheels,VEHICLE_PROFILES[modelKey]);
     addVehicleLamps(nextVisual,result.bounds);
   } catch(error) {
     disposeVehicleTree(gltf.scene);
@@ -825,7 +863,7 @@ let speed=0, steering=0, currentSlip=0, lateralVelocity=0;
 const maxReverseSpeed=-8,reverseAcceleration=3;
 const rollingFriction=.6,grassFriction=1.0;
 const grassSpeedFactor=0.7;
-const wheelbase=2.6,maxSteerAngle=.32,maxLateralAcceleration=10,steeringSmoothness=2.8;
+// Steering, wheelbase and lateral grip are defined by the selected car profile.
 
 function isOnTrack(position){
   const closestZ=THREE.MathUtils.clamp(position.z,-halfStraight,halfStraight);
@@ -999,6 +1037,7 @@ function simulatePhysics(delta){
   const profile=vehicleProfile;
   const surfaceGrip=weatherManager.grip*(onTrack?1:.40);
   const speedAbs=Math.abs(speed);
+  const maxLateralAcceleration=Math.min(profile.skidpadG,profile.tireMu)*9.81;
   const wheelRpm=speedAbs/(2*Math.PI*profile.wheelRadius)*60;
   let coupledRpm=wheelRpm*profile.gears[currentGear-1]*profile.finalDrive;
   if(speed>=0&&keys.gas&&gearShiftTimer<=0){
@@ -1014,7 +1053,13 @@ function simulatePhysics(delta){
   const engineTorque=torqueAtRpm(profile,engineRpm);
   const gearRatio=profile.gears[currentGear-1];
   const wheelForce=engineTorque*gearRatio*profile.finalDrive*.92/profile.wheelRadius;
-  const tractionLimit=profile.mass*9.81*profile.launchG*surfaceGrip;
+  // RWD traction uses rear static load plus longitudinal load transfer;
+  // AWD can use the full tyre load. launchG remains the calibrated ceiling.
+  const drivenLoadFraction=profile.drive==="AWD"
+    ? 1
+    : (1-profile.frontWeight)+(profile.launchG*profile.cgHeight/profile.wheelbase);
+  const availableLaunchG=Math.min(profile.launchG,profile.tireMu*drivenLoadFraction);
+  const tractionLimit=profile.mass*9.81*availableLaunchG*surfaceGrip;
   const driveForce=Math.min(wheelForce,tractionLimit)*(gearShiftTimer>0?.72:1);
   const aeroDrag=.5*1.225*profile.cd*profile.frontalArea*speed*speed;
   const rollingForce=profile.mass*9.81*(onTrack?.014:.075);
@@ -1039,9 +1084,11 @@ function simulatePhysics(delta){
   if(!keys.gas&&!keys.brake&&Math.abs(speed)<.05)speed=0;
 
   const steeringInput=(keys.left?1:0)-(keys.right?1:0);
-  steering=THREE.MathUtils.damp(steering,steeringInput,steeringSmoothness,delta);
-  const steerAngle=steering*maxSteerAngle;
-  const requestedYawRate=speed*Math.tan(steerAngle)/wheelbase;
+  steering=THREE.MathUtils.damp(steering,steeringInput,profile.steeringResponse,delta);
+  // Steering angle tapers with speed to retain realistic high-speed stability.
+  const steeringSpeedScale=THREE.MathUtils.clamp(1-speedAbs/70,.20,1);
+  const steerAngle=steering*profile.maxSteerAngle*steeringSpeedScale;
+  const requestedYawRate=speed*Math.tan(steerAngle)/profile.wheelbase;
   const lateralDemand=Math.abs(speed*requestedYawRate);
   const gripScale=weatherManager.grip*(onTrack?1:.68);
   const maxTireAcceleration=maxLateralAcceleration*gripScale;
@@ -1051,7 +1098,7 @@ function simulatePhysics(delta){
 
   // Lateral tyre force opposes body slip; yaw creates the acceleration
   // needed to follow a curved path. This adds recoverable drift, not tank steering.
-  const tireLateralAcceleration=THREE.MathUtils.clamp(-lateralVelocity*12,-maxTireAcceleration,maxTireAcceleration);
+  const tireLateralAcceleration=THREE.MathUtils.clamp(-lateralVelocity*profile.lateralDamping,-maxTireAcceleration,maxTireAcceleration);
   lateralVelocity+=(tireLateralAcceleration-speed*yawRate)*delta;
   const maxLateralSpeed=Math.max(1.8,Math.abs(speed)*.28);
   lateralVelocity=THREE.MathUtils.clamp(lateralVelocity,-maxLateralSpeed,maxLateralSpeed);
@@ -1068,8 +1115,8 @@ function simulatePhysics(delta){
   // Acceleration-driven body attitude, isolated from the physics root/camera.
   const longitudinalAcceleration = (speed - speedBeforeFrame) / Math.max(delta, 1e-4);
   const lateralAcceleration = speed * yawRate;
-  const targetPitch = THREE.MathUtils.clamp(-longitudinalAcceleration * 0.006, -0.055, 0.065);
-  const targetRoll = THREE.MathUtils.clamp(-lateralAcceleration * 0.0035, -0.065, 0.065);
+  const targetPitch = THREE.MathUtils.clamp(-longitudinalAcceleration * profile.pitchGain, -0.055, 0.065);
+  const targetRoll = THREE.MathUtils.clamp(-lateralAcceleration * profile.rollGain, -0.065, 0.065);
   bodyVisual.rotation.x = THREE.MathUtils.damp(bodyVisual.rotation.x, targetPitch, 7, delta);
   bodyVisual.rotation.z = THREE.MathUtils.damp(bodyVisual.rotation.z, targetRoll, 7, delta);
 
@@ -1078,7 +1125,7 @@ function simulatePhysics(delta){
   car.position.addScaledVector(forwardVector,speed*delta);
   car.position.addScaledVector(rightVector,lateralVelocity*delta);
   resolveOuterBarrierCollision();
-  updateWheelRigs(wheels,speed,delta,steering,keys.brake,slipIntensity,Math.PI/6,keys.gas);
+  updateWheelRigs(wheels,speed,delta,steering,keys.brake,slipIntensity,profile.maxSteerAngle,keys.gas);
 
   // Emit effects only when cornering demand exceeds the grip threshold.
   if(slipIntensity>.62 && Math.abs(speed)>18){
