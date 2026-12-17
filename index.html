@@ -7,15 +7,22 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23343b40'/%3E%3Cpath d='M5 22h22l-3-9H8z' fill='%23d52b2b'/%3E%3C/svg%3E">
 <!-- Error check on webpage -->
 <script>
-window.addEventListener('error', function (e) {
+function appendRuntimeError(message) {
   var box = document.getElementById('err-box');
   if (!box) {
     box = document.createElement('pre');
     box.id = 'err-box';
     box.style.cssText = 'position:fixed;bottom:0;left:0;right:0;max-height:40%;overflow:auto;margin:0;padding:8px;background:#fee;color:#900;font:12px monospace;z-index:99999';
-    document.addEventListener('DOMContentLoaded', function () { document.body.appendChild(box); });
+    (document.body || document.documentElement).appendChild(box);
   }
-  box.textContent += e.message + ' (line ' + e.lineno + ')\n';
+  box.textContent += message + '\n';
+}
+window.addEventListener('error', function (e) {
+  appendRuntimeError((e.message || 'Runtime error') + ' (line ' + (e.lineno || '?') + ')');
+});
+window.addEventListener('unhandledrejection', function (e) {
+  var reason = e.reason;
+  appendRuntimeError('Unhandled promise rejection: ' + (reason && reason.stack ? reason.stack : String(reason)));
 });
 </script>
 <!-- Compatibility workaround for browsers without VideoFrame. -->
@@ -348,25 +355,37 @@ addLine(stadiumPoints(roadRadius,0.018),0xb7b7b7,0.45);
 // ------------------------------------------------------------
 // RED/WHITE KERBS ALONG BOTH EDGES
 // ------------------------------------------------------------
-function addKerbs(radius, side) {
+const kerbGeometry=new THREE.BoxGeometry(1.05,.10,1);
+const kerbDummy=new THREE.Object3D();
+const kerbMaterials=[
+  new THREE.MeshStandardMaterial({color:0xc52c27,roughness:.82}),
+  new THREE.MeshStandardMaterial({color:0xe6e4dc,roughness:.82})
+];
+function addKerbs(radius) {
   const points=stadiumPoints(radius,0.045,150);
-  const materialRed=new THREE.MeshStandardMaterial({color:0xc52c27,roughness:.82});
-  const materialWhite=new THREE.MeshStandardMaterial({color:0xe6e4dc,roughness:.82});
-  for(let i=0;i<points.length-1;i+=2){
-    const a=points[i], b=points[i+1];
-    const mid=a.clone().add(b).multiplyScalar(.5);
-    const tangent=b.clone().sub(a); tangent.y=0;
-    const length=tangent.length();
-    const angle=Math.atan2(tangent.x,tangent.z);
-    const kerb=new THREE.Mesh(new THREE.BoxGeometry(1.05,.10,length+.08),(Math.floor(i/2)%2===0)?materialRed:materialWhite);
-    kerb.position.set(mid.x,0.07,mid.z);
-    kerb.rotation.y=angle;
-    kerb.castShadow=true;kerb.receiveShadow=true;
-    scene.add(kerb);
+  const segmentCount=Math.ceil((points.length-1)/2);
+  const capacity=Math.ceil(segmentCount/2);
+  for(let colorIndex=0;colorIndex<2;colorIndex++){
+    const instances=new THREE.InstancedMesh(kerbGeometry,kerbMaterials[colorIndex],capacity);
+    let count=0;
+    for(let i=0;i<points.length-1;i+=2){
+      if(Math.floor(i/2)%2!==colorIndex)continue;
+      const a=points[i],b=points[i+1];
+      const mid=a.clone().add(b).multiplyScalar(.5);
+      const tangent=b.clone().sub(a);tangent.y=0;
+      kerbDummy.position.set(mid.x,0.07,mid.z);
+      kerbDummy.rotation.set(0,Math.atan2(tangent.x,tangent.z),0);
+      kerbDummy.scale.set(1,1,tangent.length()+.08);
+      kerbDummy.updateMatrix();
+      instances.setMatrixAt(count++,kerbDummy.matrix);
+    }
+    instances.count=count;
+    instances.castShadow=true;instances.receiveShadow=true;
+    scene.add(instances);
   }
 }
-addKerbs(outerRadius-0.8,1);
-addKerbs(innerRadius+0.8,-1);
+addKerbs(outerRadius-0.8);
+addKerbs(innerRadius+0.8);
 
 // Painted start/finish line across the road.
 const startLine=new THREE.Mesh(
@@ -379,6 +398,9 @@ scene.add(startLine);
 // ------------------------------------------------------------
 // RUNOFF, BARRIERS AND TRACKSIDE DETAIL
 // ------------------------------------------------------------
+const barrierPostGeometry=new THREE.BoxGeometry(.22,1.1,.22);
+const barrierPostMaterial=new THREE.MeshStandardMaterial({color:0x55595a,metalness:.35,roughness:.7});
+const barrierPostDummy=new THREE.Object3D();
 function addBarrier(radius) {
   const pts=stadiumPoints(radius,1.05,160);
   const curve=new THREE.CatmullRomCurve3(pts);
@@ -387,12 +409,18 @@ function addBarrier(radius) {
     new THREE.MeshStandardMaterial({color:0xb8b9b6,roughness:.72,metalness:.18})
   );
   barrier.castShadow=true;barrier.receiveShadow=true;scene.add(barrier);
-  // Dark support posts, spaced around the perimeter.
+  const postCount=Math.ceil((pts.length-1)/12);
+  const posts=new THREE.InstancedMesh(barrierPostGeometry,barrierPostMaterial,postCount);
+  let count=0;
   for(let i=0;i<pts.length-1;i+=12){
     const p=pts[i];
-    const post=new THREE.Mesh(new THREE.BoxGeometry(.22,1.1,.22),new THREE.MeshStandardMaterial({color:0x55595a,metalness:.35,roughness:.7}));
-    post.position.set(p.x,.55,p.z);post.castShadow=true;scene.add(post);
+    barrierPostDummy.position.set(p.x,.55,p.z);
+    barrierPostDummy.rotation.set(0,0,0);
+    barrierPostDummy.scale.set(1,1,1);
+    barrierPostDummy.updateMatrix();
+    posts.setMatrixAt(count++,barrierPostDummy.matrix);
   }
+  posts.count=count;posts.castShadow=true;scene.add(posts);
 }
 addBarrier(outerRadius+8);
 
@@ -418,30 +446,46 @@ const treeLeafMats=[
 ];
 const trunkGeo=new THREE.CylinderGeometry(.22,.38,3.2,7);
 const crownGeo=new THREE.ConeGeometry(2.4,6.2,8);
-for(let i=0;i<190;i++){
+const treeCount=190;
+const treeDummy=new THREE.Object3D();
+const treeTrunks=new THREE.InstancedMesh(trunkGeo,treeTrunkMat,treeCount);
+const treeCrowns=treeLeafMats.map(material=>new THREE.InstancedMesh(crownGeo,material,Math.ceil(treeCount/3)));
+const crownCounts=[0,0,0];
+for(let i=0;i<treeCount;i++){
   const angle=Math.random()*Math.PI*2;
   const radius=700+Math.random()*650;
   const x=Math.cos(angle)*radius;
   const z=Math.sin(angle)*radius;
   const scale=.65+Math.random()*.9;
-  const tree=new THREE.Group();
-  const trunk=new THREE.Mesh(trunkGeo,treeTrunkMat);
-  trunk.position.y=1.6;trunk.scale.setScalar(scale);trunk.castShadow=true;tree.add(trunk);
-  const crown=new THREE.Mesh(crownGeo,treeLeafMats[i%treeLeafMats.length]);
-  crown.position.y=5.1*scale;crown.scale.setScalar(scale);crown.castShadow=true;tree.add(crown);
-  tree.position.set(x,0,z);scene.add(tree);
+  treeDummy.position.set(x,1.6*scale,z);
+  treeDummy.rotation.set(0,0,0);
+  treeDummy.scale.setScalar(scale);
+  treeDummy.updateMatrix();
+  treeTrunks.setMatrixAt(i,treeDummy.matrix);
+  const crownIndex=i%treeLeafMats.length;
+  treeDummy.position.set(x,5.1*scale,z);
+  treeDummy.updateMatrix();
+  treeCrowns[crownIndex].setMatrixAt(crownCounts[crownIndex]++,treeDummy.matrix);
 }
+treeTrunks.castShadow=true;treeTrunks.count=treeCount;scene.add(treeTrunks);
+treeCrowns.forEach((crowns,i)=>{crowns.castShadow=true;crowns.count=crownCounts[i];scene.add(crowns);});
 
 // Low, uneven terrain mounds at the distant edge of the landscape.
 const moundMat=new THREE.MeshStandardMaterial({color:0x71866c,roughness:1});
-for(let i=0;i<24;i++){
+const moundGeometry=new THREE.SphereGeometry(1,16,10);
+const moundCount=24;
+const moundInstances=new THREE.InstancedMesh(moundGeometry,moundMat,moundCount);
+const moundDummy=new THREE.Object3D();
+for(let i=0;i<moundCount;i++){
   const angle=i/24*Math.PI*2;
   const r=1150+(i%3)*70;
-  const mound=new THREE.Mesh(new THREE.SphereGeometry(1,16,10),moundMat);
-  mound.scale.set(130+Math.random()*120,25+Math.random()*40,90+Math.random()*100);
-  mound.position.set(Math.cos(angle)*r, -12, Math.sin(angle)*r);
-  mound.castShadow=true;mound.receiveShadow=true;scene.add(mound);
+  moundDummy.position.set(Math.cos(angle)*r,-12,Math.sin(angle)*r);
+  moundDummy.rotation.set(0,0,0);
+  moundDummy.scale.set(130+Math.random()*120,25+Math.random()*40,90+Math.random()*100);
+  moundDummy.updateMatrix();
+  moundInstances.setMatrixAt(i,moundDummy.matrix);
 }
+moundInstances.castShadow=true;moundInstances.receiveShadow=true;scene.add(moundInstances);
 
 // ------------------------------------------------------------
 // CC0 GLB CAR - extract its four disconnected wheel islands so they animate.
@@ -523,7 +567,7 @@ try {
 } catch (error) {
   console.warn("Car model missing or failed to load (assets/realistic-modern-car.glb). Using a procedural fallback car.", error);
 }
-if (carGLTF) {
+if (carGLTF && carGLTF.scene.getObjectByProperty("isMesh", true)) {
 const importedRoot = carGLTF.scene;
 importedRoot.updateMatrixWorld(true);
 
@@ -532,10 +576,24 @@ const sourceMeshes = [];
 importedRoot.traverse(object => {
   if (object.isMesh) sourceMeshes.push(object);
 });
-if (sourceMeshes.length !== 1) {
-  console.warn(`Expected one source mesh; found ${sourceMeshes.length}. Using the complete imported model.`);
+if (sourceMeshes.length > 1) {
+  console.warn(`Expected one source mesh; found ${sourceMeshes.length}. Preserving the complete model without animated wheel separation.`);
+  const importedBounds=new THREE.Box3().setFromObject(importedRoot);
+  const importedSize=importedBounds.getSize(new THREE.Vector3());
+  if(importedSize.z>0&&Number.isFinite(importedSize.z)){
+    const importedCenter=importedBounds.getCenter(new THREE.Vector3());
+    const importedScale=4.2/importedSize.z;
+    const normalizedModel=new THREE.Group();
+    normalizedModel.scale.setScalar(importedScale);
+    normalizedModel.position.set(-importedCenter.x*importedScale,-importedBounds.min.y*importedScale,-importedCenter.z*importedScale);
+    normalizedModel.add(importedRoot);
+    bodyVisual.add(normalizedModel);
+  }else{
+    console.error("[Vehicle] Imported multi-mesh model has invalid bounds; using procedural fallback.");
+    carGLTF=null;
+  }
 }
-
+if (sourceMeshes.length === 1) {
 const sourceMesh = sourceMeshes[0];
 const makeGlossyBodyMaterial = material => {
   const adjust = source => {
@@ -623,6 +681,7 @@ if (wheelIslands.length !== 4) {
     pos.needsUpdate = true;
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
 
     if (wheelSet.has(geometry)) {
       const center = item.center;
@@ -632,6 +691,8 @@ if (wheelIslands.length !== 4) {
         localPos.setXYZ(i,localPos.getX(i)-center.x,localPos.getY(i)-center.y,localPos.getZ(i)-center.z);
       }
       localPos.needsUpdate = true;
+      localGeometry.computeBoundingBox();
+      localGeometry.computeBoundingSphere();
       const wheelMesh = new THREE.Mesh(localGeometry, sourceMesh.material);
       wheelMesh.castShadow = true;
       wheelMesh.receiveShadow = true;
@@ -645,6 +706,7 @@ if (wheelIslands.length !== 4) {
       bodyVisual.add(bodyMesh);
     }
   }
+}
 }
 } else {
   // Simple self-contained fallback so the game remains playable before realistic-modern-car.glb is uploaded.
@@ -869,20 +931,23 @@ const renderPipeline = new THREE.RenderPipeline(renderer);
 renderPipeline.outputColorTransform = false;
 
 // Preserve the existing dedicated view-normal/depth pass for GTAO.
-const normalDepthPass = pass(scene,camera);
-normalDepthPass.setMRT(mrt({output:normalView}));
-const normalTexture = normalDepthPass.getTextureNode("output");
-const depthTexture = normalDepthPass.getTextureNode("depth");
-const gtaoPass = ao(depthTexture,normalTexture,camera);
+const gtaoPass = null; // Initialized after the shared scene MRT is configured.
 gtaoPass.radius.value=0.55;gtaoPass.scale.value=1.0;
 gtaoPass.samples.value=lowQuality?4:8;gtaoPass.resolutionScale=lowQuality?0.5:1;
 
 // Three.js r187 SSR example: packed view normals and metalness/roughness MRT.
 const scenePass=pass(scene,camera);
-scenePass.setMRT(mrt({output:output,normal:packNormalToRGB(normalView),metalrough:vec2(metalness,roughness)}));
+scenePass.setMRT(mrt({
+  output:output,
+  viewNormal:normalView,
+  normal:packNormalToRGB(normalView),
+  metalrough:vec2(metalness,roughness)
+}));
 const sceneColor=scenePass.getTextureNode("output");
+const normalTexture=scenePass.getTextureNode("viewNormal");
 const scenePassNormal=scenePass.getTextureNode("normal");
 const scenePassDepth=scenePass.getTextureNode("depth");
+const gtaoPass=ao(scenePassDepth,normalTexture,camera);
 const scenePassMetalRough=scenePass.getTextureNode("metalrough");
 const decodedSceneNormal=sample(uv=>unpackRGBToNormal(colorSpaceToWorking(scenePassNormal.sample(uv),THREE.SRGBColorSpace)));
 let ssrPass=null,ssrAvailable=false;
@@ -909,6 +974,7 @@ renderPipeline.outputNode=buildFinalOutput(ssrEnabled);
 
 let firstFrameRendered=false;
 let gameStarted=false;
+let renderPipelineFailed=false;
 const FIXED_STEP=1/60,MAX_FRAME_DELTA=.10,MAX_STEPS=5;
 let accumulator=0,menuOrbit=0,fpsFrames=0,fpsElapsed=0,displayedFps=0;
 const previousCarPosition=car.position.clone();
@@ -1055,9 +1121,23 @@ function animationFrame(){
   weatherManager.update(frameDelta,camera,car,speed);
   if(gameStarted)audioManager.update(frameDelta,speed,keys.gas?1:0,currentSlip,isOnTrack(car.position),weatherManager.current.rain);
   lampMat.emissiveIntensity=.8+2.0*weatherManager.current.stars;
-  try{renderPipeline.render();}catch(error){
-    if(ssrEnabled){console.warn("[SSR] Shader failed; disabling SSR and retaining HDR reflections.",error);ssrEnabled=false;ssrAvailable=false;renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;try{renderPipeline.render();}catch(e){console.error("[Pipeline] Fallback pipeline failed; drawing scene directly.",e);renderer.render(scene,camera);}}
-    else{console.error("[Pipeline] RenderPipeline failed; drawing scene directly.",error);renderer.render(scene,camera);}
+  if(renderPipelineFailed){
+    renderer.render(scene,camera);
+  }else{
+    try{renderPipeline.render();}catch(error){
+      if(ssrEnabled){
+        console.warn("[SSR] Render path failed; disabling SSR and retrying the simpler pipeline once.",error);
+        ssrEnabled=false;ssrAvailable=false;
+        renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;
+        try{renderPipeline.render();}catch(fallbackError){
+          console.error("[Pipeline] Fallback pipeline failed; switching permanently to direct rendering.",fallbackError);
+          renderPipelineFailed=true;renderer.render(scene,camera);
+        }
+      }else{
+        console.error("[Pipeline] RenderPipeline failed; switching permanently to direct rendering.",error);
+        renderPipelineFailed=true;renderer.render(scene,camera);
+      }
+    }
   }
   if(gameStarted){car.position.copy(simulatedCarPosition);car.rotation.y=simulatedCarYaw;}
   if(!firstFrameRendered){firstFrameRendered=true;finishLoadingScreen();}
