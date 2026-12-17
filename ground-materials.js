@@ -2,7 +2,7 @@
 // Optional-map PBR material builder for three.js WebGPU (three/webgpu + three/tsl).
 // Missing maps are skipped silently, so nothing breaks if a file is absent.
 import * as THREE from 'three/webgpu';
-import { texture, uv, mix, smoothstep, normalMap, positionLocal, normalLocal } from 'three/tsl';
+import { texture, uv, mix, smoothstep, normalMap, positionGeometry, normalLocal } from 'three/tsl';
 
 const loader = new THREE.TextureLoader();
 
@@ -81,7 +81,7 @@ export async function buildBlendedGroundMaterial(asphaltFiles, grassFiles, maskU
   if (aN && gN) m.normalNode = normalMap(mix(texture(aN, aUV), texture(gN, gUV), w));
   if (aD && gD) {
     const blendedHeight = mix(texture(aD, aUV).r, texture(gD, gUV).r, w);
-    m.positionNode = positionLocal.add(
+    m.positionNode = positionGeometry.add(
       normalLocal.mul(blendedHeight.sub(0.5).mul(displacementScale))
     );
   }
