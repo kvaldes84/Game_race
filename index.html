@@ -76,7 +76,8 @@ canvas{display:block}
 
 <script type="module">
 import * as THREE from "three/webgpu";
-import { pass, mrt, normalView, builtinAOContext, screenUV, vec2 } from "three/tsl";
+import { pass, mrt, normalView, builtinAOContext, screenUV, vec2, uniform } from "three/tsl";
+import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { buildSurfaceMaterial, buildBlendedGroundMaterial } from "./ground-materials.js";
@@ -128,6 +129,7 @@ const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xb7c7c9, 650, 2300);
 
 let lowQuality = window.matchMedia('(pointer: coarse)').matches;
+const bloomStrength=uniform(0);
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 renderer.setPixelRatio(lowQuality ? 1.25 : Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -661,7 +663,7 @@ for(const side of [-1,1]){
   const tail=new THREE.Mesh(new THREE.BoxGeometry(.42,.13,.055),tailMaterial);
   tail.position.set(side*.62,.82,-2.08);car.add(tail);
 }
-const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,lowQuality:()=>lowQuality});
+const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,bloomUniform:bloomStrength,lowQuality:()=>lowQuality});
 let savedWeather="sunny";
 try{savedWeather=localStorage.getItem("race-weather")||"sunny";}catch(error){console.warn("[UI] Local preferences unavailable.",error);}
 weatherManager.applyWeather(savedWeather,{transition:0});
@@ -854,9 +856,11 @@ gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
 const scenePass = pass(scene,camera);
 scenePass.contextNode = builtinAOContext(gtaoPass.getTextureNode().sample(screenUV).r);
 const sceneColor = scenePass.getTextureNode("output");
-// Bloom removed: preserve natural exposure and material highlights.
+// Restrained, thresholded bloom is enabled only by fog/night weather presets.
+const bloomPass=bloom(sceneColor,1,0.32,0.92);
+bloomPass.setResolutionScale(lowQuality?0.5:1);
 const vignette = screenUV.distance(vec2(0.5)).mul(0.13).oneMinus();
-renderPipeline.outputNode = sceneColor.mul(vignette);
+renderPipeline.outputNode = sceneColor.add(bloomPass.mul(bloomStrength)).mul(vignette);
 
 let firstFrameRendered=false;
 let gameStarted=false;
@@ -997,7 +1001,7 @@ function animationFrame(){
     camera.lookAt(car.position.x,car.position.y+.65,car.position.z);
   }
   weatherManager.update(frameDelta,camera,car,speed);
-  lampMat.emissiveIntensity=weatherManager.name==="night"?2.8:.8;
+  lampMat.emissiveIntensity=.8+2.0*weatherManager.current.stars;
   renderPipeline.render();
   if(gameStarted){car.position.copy(simulatedCarPosition);car.rotation.y=simulatedCarYaw;}
   if(!firstFrameRendered){firstFrameRendered=true;finishLoadingScreen();}
@@ -1024,6 +1028,7 @@ function setLowQuality(enabled) {
   sunlight.shadow.needsUpdate = true;
   gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
   gtaoPass.samples.value = lowQuality ? 4 : 8;
+  bloomPass.setResolutionScale(lowQuality?0.5:1);
   weatherManager.setQuality(lowQuality);
   if(qualityButton)qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
   renderer.setSize(window.innerWidth, window.innerHeight);
