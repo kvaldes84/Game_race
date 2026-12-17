@@ -497,292 +497,215 @@ moundInstances.instanceMatrix.needsUpdate=true;moundInstances.computeBoundingSph
 moundInstances.castShadow=true;moundInstances.receiveShadow=true;scene.add(moundInstances);
 
 // ------------------------------------------------------------
-// CC0 GLB CAR - extract its four disconnected wheel islands so they animate.
-// The supplied model has one mesh containing five disconnected islands:
-// the body plus four wheels. This separates them without changing the source.
- // ------------------------------------------------------------
+// SELECTABLE GLB VEHICLES
+// ------------------------------------------------------------
+const CAR_MODELS = {
+  bmw: { label: "2020 BMW M8", file: "assets/2020_bmw_m8.glb" },
+  gt40: { label: "Ford GT40", file: "assets/ford_gt40.glb" },
+  supra: { label: "Toyota Supra MK4 A80", file: "assets/toyota_supra_mk4_a80.glb" }
+};
+let selectedCar = "bmw";
+try {
+  const savedCar = localStorage.getItem("race-car");
+  if (savedCar && CAR_MODELS[savedCar]) selectedCar = savedCar;
+} catch (error) { console.warn("[Vehicle] Saved car preference unavailable.", error); }
+
 const car = new THREE.Group();
+car.name = "PlayerCar";
+car.position.set(roadRadius, 0, 0);
 scene.add(car);
-// Visual suspension group: body attitude changes do not tilt the physics root or follow camera.
 const bodyVisual = new THREE.Group();
+bodyVisual.name = "VehicleVisual";
 car.add(bodyVisual);
 const wheels = [];
+const headlights = [];
 let vehicleBodyMesh = null;
-
-function splitIntoConnectedIslands(sourceGeometry) {
-  const source = sourceGeometry;
-  const position = source.attributes.position;
-  const index = source.index;
-  const triangleCount = index ? index.count / 3 : position.count / 3;
-  const parent = Array.from({length: triangleCount}, (_, i) => i);
-
-  function find(x) {
-    while (parent[x] !== x) {
-      parent[x] = parent[parent[x]];
-      x = parent[x];
-    }
-    return x;
-  }
-  function unite(a, b) {
-    const ra = find(a), rb = find(b);
-    if (ra !== rb) parent[rb] = ra;
-  }
-
-  const firstTriangleForVertex = new Map();
-  const triangleVertices = new Array(triangleCount);
-
-  for (let t = 0; t < triangleCount; t++) {
-    const ids = [];
-    for (let k = 0; k < 3; k++) {
-      const vi = index ? index.getX(t * 3 + k) : t * 3 + k;
-      ids.push(vi);
-      const x = position.getX(vi), y = position.getY(vi), z = position.getZ(vi);
-      // Quantized positions also join vertices duplicated at UV seams.
-      const key = `${Math.round(x*100000)},${Math.round(y*100000)},${Math.round(z*100000)}`;
-      if (firstTriangleForVertex.has(key)) unite(t, firstTriangleForVertex.get(key));
-      else firstTriangleForVertex.set(key, t);
-    }
-    triangleVertices[t] = ids;
-  }
-
-  const groups = new Map();
-  for (let t = 0; t < triangleCount; t++) {
-    const root = find(t);
-    if (!groups.has(root)) groups.set(root, []);
-    groups.get(root).push(...triangleVertices[t]);
-  }
-
-  const islands = [];
-  for (const vertexIds of groups.values()) {
-    const geometry = new THREE.BufferGeometry();
-    for (const [name, attribute] of Object.entries(source.attributes)) {
-      const values = [];
-      for (const vi of vertexIds) {
-        for (let c = 0; c < attribute.itemSize; c++) values.push(attribute.array[vi * attribute.itemSize + c]);
-      }
-      const array = new attribute.array.constructor(values);
-      geometry.setAttribute(name, new THREE.BufferAttribute(array, attribute.itemSize, attribute.normalized));
-    }
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
-    islands.push(geometry);
-  }
-  return islands;
-}
-
 const gltfLoader = new GLTFLoader(loadingManager);
-let carGLTF = null;
-try {
-  carGLTF = await gltfLoader.loadAsync("assets/realistic-modern-car.glb");
-} catch (error) {
-  console.warn("Car model missing or failed to load (assets/realistic-modern-car.glb). Using a procedural fallback car.", error);
-}
-if (carGLTF && carGLTF.scene.getObjectByProperty("isMesh", true)) {
-const importedRoot = carGLTF.scene;
-importedRoot.updateMatrixWorld(true);
+const tailHousingMaterial = new THREE.MeshStandardMaterial({color:0x160b0d,metalness:.18,roughness:.34});
+const tailMaterial = new THREE.MeshStandardMaterial({color:0x7d1017,emissive:0xff1018,emissiveIntensity:.18,roughness:.28});
 
-logCarHierarchy(importedRoot);
-const sourceMeshes = [];
-importedRoot.traverse(object => {
-  if (object.isMesh) sourceMeshes.push(object);
-});
-if (sourceMeshes.length > 1) {
-  console.warn(`Expected one source mesh; found ${sourceMeshes.length}. Preserving the complete model without animated wheel separation.`);
-  const importedBounds=new THREE.Box3().setFromObject(importedRoot);
-  const importedSize=importedBounds.getSize(new THREE.Vector3());
-  if(importedSize.z>0&&Number.isFinite(importedSize.z)){
-    const importedCenter=importedBounds.getCenter(new THREE.Vector3());
-    const importedScale=4.2/importedSize.z;
-    const normalizedModel=new THREE.Group();
-    normalizedModel.scale.setScalar(importedScale);
-    normalizedModel.position.set(-importedCenter.x*importedScale,-importedBounds.min.y*importedScale,-importedCenter.z*importedScale);
-    normalizedModel.add(importedRoot);
-    bodyVisual.add(normalizedModel);
-  }else{
-    console.error("[Vehicle] Imported multi-mesh model has invalid bounds; retaining its original scale.");
-    const normalizedModel=new THREE.Group();
-    normalizedModel.add(importedRoot);
-    bodyVisual.add(normalizedModel);
-  }
-}
-if (sourceMeshes.length === 1) {
-const sourceMesh = sourceMeshes[0];
-const makeGlossyBodyMaterial = material => {
-  const adjust = source => {
-    if(!source?.clone)return source;
-    const clone=source.clone();
-    if("roughness" in clone)clone.roughness=Math.min(clone.roughness??0.38,0.32);
-    if("metalness" in clone)clone.metalness=Math.max(clone.metalness??0,0.18);
-    if("clearcoat" in clone){clone.clearcoat=0.42;clone.clearcoatRoughness=0.22;}
-    clone.needsUpdate=true;
-    return clone;
-  };
-  return Array.isArray(material)?material.map(adjust):adjust(material);
-};
-const bodyPaintMaterial=makeGlossyBodyMaterial(sourceMesh.material);
-const sourceGeometry = sourceMesh.geometry.clone();
-sourceGeometry.applyMatrix4(sourceMesh.matrixWorld);
-
-const islands = splitIntoConnectedIslands(sourceGeometry);
-const fullBox = new THREE.Box3().setFromBufferAttribute(sourceGeometry.attributes.position);
-const fullSize = fullBox.getSize(new THREE.Vector3());
-const fullCenter = fullBox.getCenter(new THREE.Vector3());
-
-// Scale the delivered car to 4.2 m long and put its tyres on the ground.
-const carScale = 4.2 / fullSize.z;
-const modelMinY = fullBox.min.y;
-const transformPoint = p => new THREE.Vector3(
-  (p.x - fullCenter.x) * carScale,
-  (p.y - modelMinY) * carScale,
-  (p.z - fullCenter.z) * carScale
-);
-
-const islandInfo = islands.map(geometry => {
-  const box = geometry.boundingBox;
-  const originalCenter = box.getCenter(new THREE.Vector3());
-  const center = transformPoint(originalCenter);
-  const size = box.getSize(new THREE.Vector3()).multiplyScalar(carScale);
-  return { geometry, center, size, volume: size.x * size.y * size.z };
-});
-
-// The model is authored as five disconnected shells: one body and four tyres.
-// Select the four small, low, corner components as animated wheel pivots.
-let wheelIslands = islandInfo
-  .filter(item => item.center.y < fullSize.y * carScale * 0.62 &&
-                  item.size.y < fullSize.y * carScale * 0.72 &&
-                  item.size.z < 1.65)
-  .sort((a,b) => a.volume - b.volume)
-  .slice(0,4);
-
-if (wheelIslands.length !== 4) {
-  console.warn("Could not identify all four wheel islands in the GLB; keeping the complete car mesh.");
-  const fallback = new THREE.Mesh(sourceGeometry, sourceMesh.material);
-  vehicleBodyMesh = fallback;
-  fallback.scale.setScalar(carScale);
-  fallback.position.set(-fullCenter.x*carScale, -modelMinY*carScale, -fullCenter.z*carScale);
-  fallback.castShadow = true;
-  fallback.receiveShadow = true;
-  bodyVisual.add(fallback);
-  // Visible, independent wheel pivots are added as a fallback for models
-  // whose wheels are not separate geometry islands.
-  const fallbackTire = new THREE.MeshStandardMaterial({color:0x111214,roughness:.96});
-  const fallbackRim = new THREE.MeshStandardMaterial({color:0x9da4a8,metalness:.85,roughness:.28});
-  for (const x of [-0.88,0.88]) {
-    for (const z of [-1.35,1.35]) {
-      const center=new THREE.Vector3(x,0.43,z);
-      const steeringPivot=z>0?new THREE.Group():null;
-      const spinPivot=new THREE.Group();
-      const anchor=steeringPivot||spinPivot;anchor.position.copy(center);
-      if(steeringPivot){bodyVisual.add(steeringPivot);steeringPivot.add(spinPivot);}else bodyVisual.add(spinPivot);
-      const tg=new THREE.CylinderGeometry(.39,.39,.24,32);tg.rotateZ(Math.PI/2);
-      const tire=new THREE.Mesh(tg,fallbackTire);tire.castShadow=true;spinPivot.add(tire);
-      const rg=new THREE.CylinderGeometry(.25,.25,.255,24);rg.rotateZ(Math.PI/2);
-      spinPivot.add(new THREE.Mesh(rg,fallbackRim));
-      wheels.push({steeringPivot,spinPivot,pivot:anchor,front:z>0,radius:.39,steerAngle:0});
+function disposeVehicleTree(root) {
+  root.traverse(object => {
+    if (object.geometry) object.geometry.dispose();
+    const materials = Array.isArray(object.material) ? object.material : (object.material ? [object.material] : []);
+    for (const material of materials) {
+      for (const value of Object.values(material)) if (value && value.isTexture) value.dispose();
+      material.dispose();
     }
-  }
-} else {
-  const wheelSet = new Set(wheelIslands.map(item => item.geometry));
-  for (const item of islandInfo) {
-    const geometry = item.geometry;
-    // Scale and translate every vertex into the common car coordinate system.
-    const pos = geometry.attributes.position;
-    for (let i=0;i<pos.count;i++) {
-      const p = transformPoint(new THREE.Vector3(pos.getX(i),pos.getY(i),pos.getZ(i)));
-      pos.setXYZ(i,p.x,p.y,p.z);
-    }
-    pos.needsUpdate = true;
-    geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+  });
+}
 
-    if (wheelSet.has(geometry)) {
-      const center = item.center;
-      const localGeometry = geometry.clone();
-      const localPos = localGeometry.attributes.position;
-      for (let i=0;i<localPos.count;i++) {
-        localPos.setXYZ(i,localPos.getX(i)-center.x,localPos.getY(i)-center.y,localPos.getZ(i)-center.z);
-      }
-      localPos.needsUpdate = true;
-      localGeometry.computeBoundingBox();
-      localGeometry.computeBoundingSphere();
-      const wheelMesh = new THREE.Mesh(localGeometry, sourceMesh.material);
-      wheelMesh.castShadow = true;
-      wheelMesh.receiveShadow = true;
-      const rig=createWheelRig({mesh:wheelMesh,center,front:center.z>0,parent:bodyVisual});
-      wheels.push(rig);
-      console.info("[Vehicle] Wheel island identified",{front:center.z>0,center:center.toArray(),size:item.size.toArray(),measuredRadius:rig.radius});
-    } else {
-      const bodyMesh = new THREE.Mesh(geometry, bodyPaintMaterial);
-      vehicleBodyMesh = bodyMesh;
-      bodyMesh.castShadow = true;
-      bodyMesh.receiveShadow = true;
-      bodyVisual.add(bodyMesh);
-    }
-  }
-}
-}
-} else {
-  // Simple self-contained fallback so the game remains playable before realistic-modern-car.glb is uploaded.
+function createFallbackVehicle(target, wheelList) {
   const paint = new THREE.MeshStandardMaterial({color:0xb51f24,metalness:0.55,roughness:0.3});
   const glass = new THREE.MeshStandardMaterial({color:0x182a35,metalness:0.25,roughness:0.18});
   const rubber = new THREE.MeshStandardMaterial({color:0x111214,roughness:0.95});
   const rim = new THREE.MeshStandardMaterial({color:0xaeb5b8,metalness:0.85,roughness:0.25});
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.85,0.55,4.2),paint);
-  vehicleBodyMesh = chassis;
-  chassis.position.y=0.68; chassis.castShadow=true; bodyVisual.add(chassis);
+  chassis.position.y=0.68; chassis.castShadow=true; target.add(chassis);
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.45,0.72,1.95),glass);
-  cabin.position.set(0,1.25,-0.18); cabin.castShadow=true; bodyVisual.add(cabin);
+  cabin.position.set(0,1.25,-0.18); cabin.castShadow=true; target.add(cabin);
   const hood = new THREE.Mesh(new THREE.BoxGeometry(1.72,0.12,1.0),paint);
-  hood.position.set(0,0.99,1.35); bodyVisual.add(hood);
-  for (const x of [-0.98,0.98]) {
-    for (const z of [-1.35,1.35]) {
-      const center=new THREE.Vector3(x,0.43,z);
-      const steeringPivot=z>0?new THREE.Group():null;
-      const spinPivot=new THREE.Group();
-      const anchor=steeringPivot||spinPivot;anchor.position.copy(center);
-      if(steeringPivot){bodyVisual.add(steeringPivot);steeringPivot.add(spinPivot);}else bodyVisual.add(spinPivot);
-      const tireGeometry=new THREE.CylinderGeometry(.39,.39,.24,32);tireGeometry.rotateZ(Math.PI/2);
-      const tire=new THREE.Mesh(tireGeometry,rubber);tire.castShadow=true;spinPivot.add(tire);
-      const rimGeometry=new THREE.CylinderGeometry(.24,.24,.255,24);rimGeometry.rotateZ(Math.PI/2);
-      spinPivot.add(new THREE.Mesh(rimGeometry,rim));
-      wheels.push({steeringPivot,spinPivot,pivot:anchor,front:z>0,radius:.39,steerAngle:0});
-    }
+  hood.position.set(0,0.99,1.35); target.add(hood);
+  for (const x of [-0.98,0.98]) for (const z of [-1.35,1.35]) {
+    const center=new THREE.Vector3(x,0.43,z);
+    const steeringPivot=z>0?new THREE.Group():null;
+    const spinPivot=new THREE.Group();
+    const anchor=steeringPivot||spinPivot;anchor.position.copy(center);
+    if(steeringPivot){target.add(steeringPivot);steeringPivot.add(spinPivot);}else target.add(spinPivot);
+    const tireGeometry=new THREE.CylinderGeometry(.39,.39,.24,32);tireGeometry.rotateZ(Math.PI/2);
+    const tire=new THREE.Mesh(tireGeometry,rubber);tire.castShadow=true;spinPivot.add(tire);
+    const rimGeometry=new THREE.CylinderGeometry(.24,.24,.255,24);rimGeometry.rotateZ(Math.PI/2);
+    spinPivot.add(new THREE.Mesh(rimGeometry,rim));
+    wheelList.push({steeringPivot,spinPivot,pivot:anchor,front:z>0,radius:.39,steerAngle:0});
+  }
+  return chassis;
+}
+
+function addVehicleLamps(target, bounds) {
+  const size=bounds.getSize(new THREE.Vector3());
+  const center=bounds.getCenter(new THREE.Vector3());
+  const frontZ=bounds.max.z-.08;
+  for(const side of [-1,1]){
+    const lamp=new THREE.SpotLight(0xe4f0ff,1100,95,0.42,0.72,1.4);
+    lamp.position.set(center.x+side*size.x*.29, bounds.min.y+size.y*.48, frontZ);
+    const targetObject=new THREE.Object3D();
+    targetObject.position.set(center.x+side*size.x*.29,bounds.min.y+size.y*.28,frontZ+18);
+    target.add(lamp,targetObject);lamp.target=targetObject;headlights.push(lamp);
+  }
+  const lampWidth=THREE.MathUtils.clamp(size.x*.16,.16,.34);
+  const lampHeight=THREE.MathUtils.clamp(size.y*.075,.05,.10);
+  const lampX=size.x*.34;
+  const lampY=bounds.min.y+size.y*.58;
+  const lampZ=bounds.min.z+.018;
+  for(const side of [-1,1]){
+    const group=new THREE.Group();
+    group.position.set(center.x+side*lampX,lampY,lampZ);
+    const housing=new THREE.Mesh(new THREE.BoxGeometry(lampWidth+.035,lampHeight+.025,.04),tailHousingMaterial);
+    const lens=new THREE.Mesh(new THREE.BoxGeometry(lampWidth,lampHeight,.018),tailMaterial);
+    lens.position.z=-.018;
+    group.add(housing,lens);target.add(group);
   }
 }
 
-car.position.set(roadRadius,0,0);
+function normalizeImportedCar(gltf, target, wheelList) {
+  const importedRoot=gltf.scene;
+  importedRoot.updateMatrixWorld(true);
+  logCarHierarchy(importedRoot);
+  let bounds=new THREE.Box3().setFromObject(importedRoot);
+  let size=bounds.getSize(new THREE.Vector3());
+  if (!(size.x>0 && size.y>0 && size.z>0)) throw new Error("The selected GLB has invalid or empty model bounds.");
+  // Standardize models whose longest horizontal axis is authored along X.
+  if(size.x>size.z){
+    importedRoot.rotation.y=-Math.PI/2;
+    importedRoot.updateMatrixWorld(true);
+    bounds.setFromObject(importedRoot);
+    size=bounds.getSize(new THREE.Vector3());
+  }
+  const length=Math.max(size.z, size.x);
+  const scale=4.2/length;
+  const center=bounds.getCenter(new THREE.Vector3());
+  const normalizedModel=new THREE.Group();
+  normalizedModel.name="NormalizedVehicleModel";
+  normalizedModel.scale.setScalar(scale);
+  normalizedModel.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
+  normalizedModel.add(importedRoot);
+  target.add(normalizedModel);
+  normalizedModel.updateMatrixWorld(true);
 
-// Headlights and tail lamps are fitted to measured body bounds. The supplied GLB
-// has no separate brake-light nodes.
-const headlights=[];
-for(const side of [-1,1]){
-  const lamp=new THREE.SpotLight(0xe4f0ff,1100,95,0.42,0.72,1.4);
-  lamp.position.set(side*.55,.82,1.85);
-  const target=new THREE.Object3D();target.position.set(side*.55,.45,18);
-  bodyVisual.add(lamp);bodyVisual.add(target);lamp.target=target;headlights.push(lamp);
+  let meshCount=0;
+  const namedWheelMeshes=[];
+  importedRoot.traverse(object=>{
+    if(!object.isMesh)return;
+    meshCount++;
+    object.castShadow=true;
+    object.receiveShadow=true;
+    const materials=Array.isArray(object.material)?object.material:[object.material];
+    for(const material of materials){
+      if(!material)continue;
+      if("roughness" in material)material.roughness=Math.min(material.roughness??.38,.38);
+      if("metalness" in material)material.metalness=Math.max(material.metalness??0,.12);
+      if("clearcoat" in material){material.clearcoat=Math.max(material.clearcoat??0,.28);material.clearcoatRoughness=.24;}
+      material.needsUpdate=true;
+    }
+    if(/wheel|tyre|tire/i.test(object.name))namedWheelMeshes.push(object);
+  });
+  // Animate explicitly named wheel meshes when the source GLB exposes them.
+  // Unnamed or combined wheel geometry is left intact rather than guessed.
+  const wheelCandidates=namedWheelMeshes.slice().sort((a,b)=>{
+    const ba=new THREE.Box3().setFromObject(a),bb=new THREE.Box3().setFromObject(b);
+    const sa=ba.getSize(new THREE.Vector3()),sb=bb.getSize(new THREE.Vector3());
+    return (sb.x*sb.y*sb.z)-(sa.x*sa.y*sa.z);
+  }).slice(0,4);
+  for(const mesh of wheelCandidates){
+    mesh.updateMatrixWorld(true);
+    const worldMatrix=mesh.matrixWorld.clone();
+    const wheelBounds=new THREE.Box3().setFromObject(mesh);
+    const center=wheelBounds.getCenter(new THREE.Vector3());
+    const wheelSize=wheelBounds.getSize(new THREE.Vector3());
+    const pivot=new THREE.Group();
+    const front=center.z>0;
+    const steeringPivot=front?new THREE.Group():null;
+    const spinPivot=new THREE.Group();
+    const anchor=steeringPivot||spinPivot;
+    anchor.position.copy(center);
+    if(steeringPivot){target.add(steeringPivot);steeringPivot.add(spinPivot);}else target.add(spinPivot);
+    spinPivot.updateMatrixWorld(true);
+    mesh.parent.remove(mesh);
+    const localMatrix=spinPivot.matrixWorld.clone().invert().multiply(worldMatrix);
+    localMatrix.decompose(mesh.position,mesh.quaternion,mesh.scale);
+    spinPivot.add(mesh);
+    const radius=Math.max(wheelSize.y,wheelSize.z)*.5;
+    if(radius>.05&&radius<1.5)wheelList.push({steeringPivot,spinPivot,pivot:anchor,front,radius,steerAngle:0});
+  }
+  if(wheelCandidates.length!==4){
+    console.info("[Vehicle] No complete set of four explicitly named wheel meshes; preserving imported wheel geometry without wheel animation.",{namedWheelMeshes:namedWheelMeshes.length});
+  }
+  const finalBounds=new THREE.Box3().setFromObject(normalizedModel);
+  if(meshCount===0)throw new Error("The selected GLB contains no mesh objects.");
+  return {model:normalizedModel,bounds:finalBounds,meshCount};
 }
-const tailHousingMaterial=new THREE.MeshStandardMaterial({color:0x160b0d,metalness:.18,roughness:.34});
-const tailMaterial=new THREE.MeshStandardMaterial({color:0x7d1017,emissive:0xff1018,emissiveIntensity:.18,roughness:.28});
-bodyVisual.updateMatrixWorld(true);
-const tailBounds=new THREE.Box3().setFromObject(vehicleBodyMesh||bodyVisual);
-tailBounds.min.sub(car.position);tailBounds.max.sub(car.position);
-const tailSize=tailBounds.getSize(new THREE.Vector3());
-const tailCenter=tailBounds.getCenter(new THREE.Vector3());
-const tailLampWidth=THREE.MathUtils.clamp(tailSize.x*.16,.20,.30);
-const tailLampHeight=THREE.MathUtils.clamp(tailSize.y*.07,.055,.085);
-const tailLampX=tailSize.x*.34;
-const tailLampY=tailBounds.min.y+tailSize.y*.57;
-const tailLampZ=tailBounds.min.z+.018;
-for(const side of [-1,1]){
-  const lampGroup=new THREE.Group();
-  lampGroup.position.set(tailCenter.x+side*tailLampX,tailLampY,tailLampZ);
-  const housing=new THREE.Mesh(new THREE.BoxGeometry(tailLampWidth+.035,tailLampHeight+.025,.04),tailHousingMaterial);
-  const lens=new THREE.Mesh(new THREE.BoxGeometry(tailLampWidth,tailLampHeight,.018),tailMaterial);
-  lens.position.z=-.018;
-  lampGroup.add(housing,lens);
-  bodyVisual.add(lampGroup);
+
+async function loadCarModel(modelKey) {
+  const config=CAR_MODELS[modelKey];
+  if(!config)throw new Error("Unknown vehicle selection: "+modelKey);
+  const gltf=await gltfLoader.loadAsync(config.file);
+  const nextVisual=new THREE.Group();
+  const nextWheels=[];
+  let result;
+  try {
+    result=normalizeImportedCar(gltf,nextVisual,nextWheels);
+    addVehicleLamps(nextVisual,result.bounds);
+  } catch(error) {
+    disposeVehicleTree(gltf.scene);
+    throw error;
+  }
+  // Swap only after the replacement has loaded and passed validation.
+  const previousChildren=bodyVisual.children.slice();
+  for(const child of previousChildren){bodyVisual.remove(child);disposeVehicleTree(child);}
+  while(nextVisual.children.length)bodyVisual.add(nextVisual.children[0]);
+  wheels.splice(0,wheels.length,...nextWheels);
+  headlights.length=0;
+  nextVisual.traverse(object=>{if(object.isSpotLight)headlights.push(object);});
+  vehicleBodyMesh=result.model;
+  selectedCar=modelKey;
+  try{localStorage.setItem("race-car",modelKey);}catch(error){console.warn("[Vehicle] Could not save selected car.",error);}
+  bodyVisual.updateMatrixWorld(true);
+  console.info("[Vehicle] Loaded selected model:",config.label,{meshCount:result.meshCount,wheelRigs:wheels.length});
+  return true;
 }
+
+try {
+  await loadCarModel(selectedCar);
+} catch(error) {
+  console.error("[Vehicle] Selected GLB failed to load; using the procedural fallback vehicle.",error);
+  while(bodyVisual.children.length){const child=bodyVisual.children[0];bodyVisual.remove(child);disposeVehicleTree(child);}
+  wheels.length=0;headlights.length=0;
+  vehicleBodyMesh=createFallbackVehicle(bodyVisual,wheels);
+  bodyVisual.updateMatrixWorld(true);
+  const fallbackBounds=new THREE.Box3().setFromObject(vehicleBodyMesh);
+  addVehicleLamps(bodyVisual,fallbackBounds);
+}
+
 const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,bloomUniform:bloomStrength,ssrUniform:ssrWeatherStrength,lowQuality:()=>lowQuality});
 let savedWeather="sunny";
 try{savedWeather=localStorage.getItem("race-weather")||"sunny";}catch(error){console.warn("[UI] Local preferences unavailable.",error);}
@@ -1158,9 +1081,11 @@ audioManager.setQuality(lowQuality);
 
 const ui=mountGameUI({
   initialWeather:savedWeather,
+  initialCar:selectedCar,
   initialLow:(()=>{try{const q=localStorage.getItem("race-quality");return q==="low"||(q===null&&lowQuality);}catch{return lowQuality;}})(),
   initialMuted:initialAudioMuted,initialVolume:initialAudioVolume,
   onAudioMute(value){audioManager.setMuted(value);},onAudioVolume(value){audioManager.setVolume(value);},
+  onCarChange(modelKey){return loadCarModel(modelKey);},
   onStart(){audioManager.start();gameStarted=true;accumulator=0;lateralVelocity=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
   onWeather(name){weatherManager.applyWeather(name,{transition:1.8});},
   onQuality(enabled){setLowQuality(enabled);},
