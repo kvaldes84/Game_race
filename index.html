@@ -1043,14 +1043,14 @@ function animationFrame(){
   if(gameStarted)audioManager.update(frameDelta,speed,keys.gas?1:0,currentSlip,isOnTrack(car.position),weatherManager.current.rain);
   lampMat.emissiveIntensity=.8+2.0*weatherManager.current.stars;
   try{renderPipeline.render();}catch(error){
-    if(ssrEnabled){console.warn("[SSR] Shader failed; disabling SSR and retaining HDR reflections.",error);ssrEnabled=false;ssrAvailable=false;scenePass.setMRT(mrt({output:output}));renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;try{renderPipeline.render();}catch(e){console.error("[Pipeline] Fallback pipeline failed; drawing scene directly.",e);renderer.render(scene,camera);}}
+    if(ssrEnabled){console.warn("[SSR] Shader failed; disabling SSR and retaining HDR reflections.",error);ssrEnabled=false;ssrAvailable=false;renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;try{renderPipeline.render();}catch(e){console.error("[Pipeline] Fallback pipeline failed; drawing scene directly.",e);renderer.render(scene,camera);}}
     else{console.error("[Pipeline] RenderPipeline failed; drawing scene directly.",error);renderer.render(scene,camera);}
   }
   if(gameStarted){car.position.copy(simulatedCarPosition);car.rotation.y=simulatedCarYaw;}
   if(!firstFrameRendered){firstFrameRendered=true;finishLoadingScreen();}
   if(!lowQuality&&ssrEnabled&&displayedFps>0&&displayedFps<40){
     lowFpsSeconds+=frameDelta;
-    if(lowFpsSeconds>=3){ssrEnabled=false;ssrAutoDisabled=true;lowFpsSeconds=0;console.warn("[SSR] FPS stayed below 40 for 3 seconds; SSR disabled automatically.");scenePass.setMRT(mrt({output:output}));renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;}
+    if(lowFpsSeconds>=3){ssrEnabled=false;ssrAutoDisabled=true;lowFpsSeconds=0;console.warn("[SSR] FPS stayed below 40 for 3 seconds; SSR disabled automatically.");renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;}
   }else if(displayedFps>=40){lowFpsSeconds=0;}
   fpsFrames++;fpsElapsed+=frameDelta;
   if(fpsElapsed>=.5){
@@ -1086,7 +1086,6 @@ function setLowQuality(enabled) {
   bloomPass.setResolutionScale(lowQuality?0.5:1);bloomFallbackPass.setResolutionScale(lowQuality?0.5:1);
   audioManager.setQuality(lowQuality);
   ssrEnabled=ssrAvailable&&!lowQuality&&!ssrAutoDisabled;
-  scenePass.setMRT(ssrEnabled?mrt({output:output,normal:packNormalToRGB(normalView),metalrough:vec2(metalness,roughness)}):mrt({output:output}));
   renderPipeline.outputNode=buildFinalOutput(ssrEnabled);renderPipeline.needsUpdate=true;
   weatherManager.setQuality(lowQuality);
   if(qualityButton)qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
