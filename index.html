@@ -4,8 +4,21 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Three.js WebGPU Racing Game</title>
+// Error check on webpage
 <script>
-  // Compatibility workaround for browsers without VideoFrame.
+window.addEventListener('error', function (e) {
+  var box = document.getElementById('err-box');
+  if (!box) {
+    box = document.createElement('pre');
+    box.id = 'err-box';
+    box.style.cssText = 'position:fixed;bottom:0;left:0;right:0;max-height:40%;overflow:auto;margin:0;padding:8px;background:#fee;color:#900;font:12px monospace;z-index:99999';
+    document.addEventListener('DOMContentLoaded', function () { document.body.appendChild(box); });
+  }
+  box.textContent += e.message + ' (line ' + e.lineno + ')\n';
+});
+</script>
+// Compatibility workaround for browsers without VideoFrame.
+<script>
   if (typeof globalThis.VideoFrame === "undefined") {
     globalThis.VideoFrame = class VideoFrame {};
   }
