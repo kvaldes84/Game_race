@@ -12,6 +12,7 @@ export class WeatherManager {
   constructor({scene,renderer,sunlight,ambient,hdrTexture,roadMaterial,headlights,bloomUniform,lowQuality=()=>false}) {
     this.scene=scene; this.renderer=renderer; this.sunlight=sunlight; this.ambient=ambient;
     this.hdrTexture=hdrTexture; this.roadMaterial=roadMaterial; this.headlights=headlights;this.bloomUniform=bloomUniform;
+    this.roadDryColor=roadMaterial?.color?.clone?.()||new THREE.Color(0xffffff);this.roadWetColor=new THREE.Color(0x777e83);
     this.lowQuality=lowQuality; this.name="sunny"; this.grip=1;
     this.current={...PRESETS.sunny}; this.from={...this.current}; this.target={...this.current};
     this.elapsed=1; this.duration=1;
@@ -94,6 +95,6 @@ export class WeatherManager {
       }
       this.rain.instanceMatrix.needsUpdate=true;
     } else this.rain.visible=false;
-    if(this.roadMaterial){this.roadMaterial.roughness=THREE.MathUtils.lerp(.88,.42,this.current.rain);this.roadMaterial.metalness=THREE.MathUtils.lerp(0,.12,this.current.rain);}
+    if(this.roadMaterial){this.roadMaterial.roughness=THREE.MathUtils.lerp(.88,.42,this.current.rain);this.roadMaterial.metalness=THREE.MathUtils.lerp(0,.12,this.current.rain);if(this.roadMaterial.color)this.roadMaterial.color.copy(this.roadDryColor).lerp(this.roadWetColor,this.current.rain);}
   }
 }
