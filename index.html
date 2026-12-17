@@ -149,7 +149,8 @@ try {
   document.body.appendChild(fatal);
   throw error;
 }
-const backendName = renderer.backend?.isWebGPUBackend ? "WebGPU" : "WebGL fallback";
+const backendType=renderer.backend?.constructor?.name||"";
+const backendName=/WebGPU/i.test(backendType)?"WebGPU":/WebGL/i.test(backendType)?"WebGL fallback":"Unknown backend ("+backendType+")";
 console.info("[Renderer] Active backend:", backendName);
 const graphicsDevice = renderer.backend?.device;
 if (graphicsDevice?.lost) graphicsDevice.lost.then(info => {
@@ -176,6 +177,7 @@ sunlight.shadow.camera.top = 58;
 sunlight.shadow.camera.bottom = -58;
 sunlight.shadow.camera.near = 1;
 sunlight.shadow.camera.far = 300;
+sunlight.shadow.camera.updateProjectionMatrix();
 sunlight.shadow.bias = -0.00012;
 sunlight.shadow.normalBias = 0.025;
 sunlight.shadow.radius = 4;
@@ -902,7 +904,7 @@ function simulatePhysics(delta){
   const requestedYawRate=speed*Math.tan(steerAngle)/wheelbase;
   let yawRate=requestedYawRate;
   const lateralDemand=Math.abs(speed*requestedYawRate);
-  const cornerSlip=THREE.MathUtils.clamp((lateralDemand-16)/18,0,1);
+  const cornerSlip=THREE.MathUtils.clamp((lateralDemand-16*weatherManager.grip)/18,0,1);
   const brakeSlip=keys.brake?THREE.MathUtils.clamp((Math.abs(speed)-8)/34,0,1):0;
   const slipIntensity=Math.max(cornerSlip,brakeSlip);
   const safeYawRate=maxLateralAcceleration*weatherManager.grip/Math.max(Math.abs(speed),.1);
