@@ -76,14 +76,16 @@ canvas{display:block}
 
 <script type="module">
 import * as THREE from "three/webgpu";
-import { pass, mrt, normalView, builtinAOContext, screenUV, vec2, uniform } from "three/tsl";
+import { pass, mrt, output, normalView, screenUV, vec2, uniform, metalness, roughness, packNormalToRGB, colorSpaceToWorking, sample, unpackRGBToNormal, renderOutput } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
+import { ssr } from "three/addons/tsl/display/SSRNode.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { buildSurfaceMaterial, buildBlendedGroundMaterial } from "./ground-materials.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { logCarHierarchy, createWheelRig, updateWheelRigs } from "./vehicle.js";
 import { WeatherManager } from "./weather.js";
+import { AudioManager } from "./audio.js";
 import { mountGameUI } from "./ui.js";
 
 // ------------------------------------------------------------
@@ -135,6 +137,7 @@ try {
   else if(savedQuality==="high")lowQuality=false;
 } catch(error) { console.warn("[UI] Saved quality preference unavailable.",error); }
 const bloomStrength=uniform(0);
+const ssrWeatherStrength=uniform(0);
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 renderer.setPixelRatio(lowQuality ? 1.25 : Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -672,7 +675,7 @@ for(const side of [-1,1]){
   const tail=new THREE.Mesh(new THREE.BoxGeometry(.42,.13,.055),tailMaterial);
   tail.position.set(side*.62,.82,-2.08);bodyVisual.add(tail);
 }
-const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,bloomUniform:bloomStrength,lowQuality:()=>lowQuality});
+const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,bloomUniform:bloomStrength,ssrUniform:ssrWeatherStrength,lowQuality:()=>lowQuality});
 let savedWeather="sunny";
 try{savedWeather=localStorage.getItem("race-weather")||"sunny";}catch(error){console.warn("[UI] Local preferences unavailable.",error);}
 weatherManager.applyWeather(savedWeather,{transition:0});
@@ -763,7 +766,7 @@ document.querySelectorAll(".control").forEach(button=>{
   button.addEventListener("lostpointercapture",release);
 });
 
-let speed=0, steering=0;
+let speed=0, steering=0, currentSlip=0;
 const maxSpeed=75,maxReverseSpeed=-8;
 const acceleration=7,reverseAcceleration=3,braking=14;
 const rollingFriction=.6,grassFriction=1.0;
@@ -847,29 +850,47 @@ function addSkidMark(x,z){
  // WEBGPU POST-PROCESSING: GTAO, BLOOM AND SUBTLE VIGNETTE
  // ------------------------------------------------------------
 const renderPipeline = new THREE.RenderPipeline(renderer);
-// RenderPipeline applies the renderer ACES transform and sRGB conversion once at output.
-renderPipeline.outputColorTransform = true;
+// Explicit output stage: scene -> SSR -> GTAO -> bloom -> ACES/sRGB -> vignette.
+renderPipeline.outputColorTransform = false;
 
-// Generate view-space normals and depth for ground-truth ambient occlusion.
+// Preserve the existing dedicated view-normal/depth pass for GTAO.
 const normalDepthPass = pass(scene,camera);
 normalDepthPass.setMRT(mrt({output:normalView}));
 const normalTexture = normalDepthPass.getTextureNode("output");
 const depthTexture = normalDepthPass.getTextureNode("depth");
-
 const gtaoPass = ao(depthTexture,normalTexture,camera);
-gtaoPass.radius.value = 0.55;
-gtaoPass.scale.value = 1.0;
-gtaoPass.samples.value = lowQuality ? 4 : 8;
-gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
+gtaoPass.radius.value=0.55;gtaoPass.scale.value=1.0;
+gtaoPass.samples.value=lowQuality?4:8;gtaoPass.resolutionScale=lowQuality?0.5:1;
 
-const scenePass = pass(scene,camera);
-scenePass.contextNode = builtinAOContext(gtaoPass.getTextureNode().sample(screenUV).r);
-const sceneColor = scenePass.getTextureNode("output");
-// Restrained, thresholded bloom is enabled only by fog/night weather presets.
-const bloomPass=bloom(sceneColor,1,0.32,0.92);
-bloomPass.setResolutionScale(lowQuality?0.5:1);
-const vignette = screenUV.distance(vec2(0.5)).mul(0.13).oneMinus();
-renderPipeline.outputNode = sceneColor.add(bloomPass.mul(bloomStrength)).mul(vignette);
+// Three.js r187 SSR example: packed view normals and metalness/roughness MRT.
+const scenePass=pass(scene,camera);
+scenePass.setMRT(mrt({output:output,normal:packNormalToRGB(normalView),metalrough:vec2(metalness,roughness)}));
+const sceneColor=scenePass.getTextureNode("output");
+const scenePassNormal=scenePass.getTextureNode("normal");
+const scenePassDepth=scenePass.getTextureNode("depth");
+const scenePassMetalRough=scenePass.getTextureNode("metalrough");
+const decodedSceneNormal=sample(uv=>unpackRGBToNormal(colorSpaceToWorking(scenePassNormal.sample(uv),THREE.SRGBColorSpace)));
+let ssrPass=null,ssrAvailable=false;
+try{
+  ssrPass=ssr(sceneColor,scenePassDepth,decodedSceneNormal,{metalnessNode:scenePassMetalRough.r,roughnessNode:scenePassMetalRough.g,reflectNonMetals:true,camera});
+  ssrPass.resolutionScale=.5;ssrPass.quality.value=.32;ssrPass.maxDistance.value=72;
+  ssrPass.thickness.value=.045;ssrPass.intensity.value=.78;ssrPass.screenEdgeFade.value=.20;ssrAvailable=true;
+}catch(error){console.warn("[SSR] Could not initialize SSR; HDR environment reflections remain active.",error);}
+const gtaoTexture=gtaoPass.getTextureNode().sample(screenUV).r;
+const reflectedScene=ssrAvailable?sceneColor.add(ssrPass.rgb.mul(ssrWeatherStrength)):sceneColor;
+const gtaoComposite=reflectedScene.mul(gtaoTexture);
+const gtaoFallback=sceneColor.mul(gtaoTexture);
+const bloomPass=bloom(gtaoComposite,1,.32,.92);
+const bloomFallbackPass=bloom(gtaoFallback,1,.32,.92);
+bloomPass.setResolutionScale(lowQuality?.5:1);bloomFallbackPass.setResolutionScale(lowQuality?.5:1);
+const vignette=screenUV.distance(vec2(.5)).mul(.13).oneMinus();
+function buildFinalOutput(useSSR){
+  const base=useSSR&&ssrAvailable?gtaoComposite:gtaoFallback;
+  const glow=useSSR&&ssrAvailable?bloomPass:bloomFallbackPass;
+  return renderOutput(base.add(glow.mul(bloomStrength))).mul(vignette);
+}
+let ssrEnabled=ssrAvailable&&!lowQuality,ssrAutoDisabled=false,lowFpsSeconds=0;
+renderPipeline.outputNode=buildFinalOutput(ssrEnabled);
 
 let firstFrameRendered=false;
 let gameStarted=false;
@@ -914,6 +935,7 @@ function simulatePhysics(delta){
   const cornerSlip=THREE.MathUtils.clamp((lateralDemand-16*weatherManager.grip)/18,0,1);
   const brakeSlip=keys.brake?THREE.MathUtils.clamp((Math.abs(speed)-8)/34,0,1):0;
   const slipIntensity=Math.max(cornerSlip,brakeSlip);
+  currentSlip=slipIntensity;
   const safeYawRate=maxLateralAcceleration*weatherManager.grip/Math.max(Math.abs(speed),.1);
   yawRate=THREE.MathUtils.clamp(yawRate,-safeYawRate,safeYawRate);
   car.rotation.y+=yawRate*delta;
@@ -972,14 +994,20 @@ function simulatePhysics(delta){
 }
 
 const qualityButton=document.getElementById("qualityToggle");
+let initialAudioMuted=false,initialAudioVolume=.32;
+try{initialAudioMuted=localStorage.getItem("race-muted")==="1";const v=localStorage.getItem("race-volume");if(v!==null&&Number.isFinite(Number(v)))initialAudioVolume=THREE.MathUtils.clamp(Number(v),0,1);}catch(error){console.warn("[Audio] Saved sound preferences unavailable.",error);}
+const audioManager=new AudioManager({lowQuality,initialMuted:initialAudioMuted,initialVolume:initialAudioVolume});
+audioManager.setQuality(lowQuality);
 
 const ui=mountGameUI({
   initialWeather:savedWeather,
   initialLow:(()=>{try{const q=localStorage.getItem("race-quality");return q==="low"||(q===null&&lowQuality);}catch{return lowQuality;}})(),
-  onStart(){gameStarted=true;accumulator=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
+  initialMuted:initialAudioMuted,initialVolume:initialAudioVolume,
+  onAudioMute(value){audioManager.setMuted(value);},onAudioVolume(value){audioManager.setVolume(value);},
+  onStart(){audioManager.start();gameStarted=true;accumulator=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
   onWeather(name){weatherManager.applyWeather(name,{transition:1.8});},
   onQuality(enabled){setLowQuality(enabled);},
-  onMenu(){gameStarted=false;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);tailMaterial.emissiveIntensity=.18;}
+  onMenu(){gameStarted=false;audioManager.stop();currentSlip=0;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);tailMaterial.emissiveIntensity=.18;}
 });
 
 function animationFrame(){
@@ -1010,21 +1038,30 @@ function animationFrame(){
     camera.lookAt(car.position.x,car.position.y+.65,car.position.z);
   }
   weatherManager.update(frameDelta,camera,car,speed);
+  if(gameStarted)audioManager.update({delta:frameDelta,speed,throttle:keys.gas?1:0,slip:currentSlip,onTarmac:isOnTrack(car.position),rain:weatherManager.current.rain});
   lampMat.emissiveIntensity=.8+2.0*weatherManager.current.stars;
-  renderPipeline.render();
+  try{renderPipeline.render();}catch(error){
+    if(ssrEnabled){console.warn("[SSR] Shader failed; disabling SSR and retaining HDR reflections.",error);ssrEnabled=false;ssrAvailable=false;scenePass.setMRT(mrt({output:output}));renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;try{renderPipeline.render();}catch(e){console.error("[Pipeline] Fallback pipeline failed; drawing scene directly.",e);renderer.render(scene,camera);}}
+    else{console.error("[Pipeline] RenderPipeline failed; drawing scene directly.",error);renderer.render(scene,camera);}
+  }
   if(gameStarted){car.position.copy(simulatedCarPosition);car.rotation.y=simulatedCarYaw;}
   if(!firstFrameRendered){firstFrameRendered=true;finishLoadingScreen();}
+  if(!lowQuality&&ssrEnabled&&displayedFps>0&&displayedFps<40){
+    lowFpsSeconds+=frameDelta;
+    if(lowFpsSeconds>=3){ssrEnabled=false;ssrAutoDisabled=true;lowFpsSeconds=0;console.warn("[SSR] FPS stayed below 40 for 3 seconds; SSR disabled automatically.");scenePass.setMRT(mrt({output:output}));renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;}
+  }else if(displayedFps>=40){lowFpsSeconds=0;}
   fpsFrames++;fpsElapsed+=frameDelta;
   if(fpsElapsed>=.5){
     displayedFps=Math.round(fpsFrames/fpsElapsed);const frameMs=(1000*fpsElapsed/fpsFrames).toFixed(1);fpsFrames=0;fpsElapsed=0;
-    ui.setDebug("FPS: "+displayedFps+"  Frame: "+frameMs+" ms\nWeather: "+weatherManager.name.toUpperCase()+"\nBackend: "+backendName+"\nQuality: "+(lowQuality?"LOW":"HIGH"));
+    ui.setDebug("FPS: "+displayedFps+"  Frame: "+frameMs+" ms\nWeather: "+weatherManager.name.toUpperCase()+"\nBackend: "+backendName+"\nQuality: "+(lowQuality?"LOW":"HIGH")+"\nRPM: "+audioManager.getTelemetry().rpm+"  Gear: "+audioManager.getTelemetry().gear+"  Slip: "+currentSlip.toFixed(2)+"\nSSR: "+(ssrEnabled?"ON":"OFF")+"  Audio: "+audioManager.getTelemetry().state);
   }
 }
 renderer.setAnimationLoop(animationFrame);
 document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);renderer.setAnimationLoop(null);}
-  else{timer.reset();renderer.setAnimationLoop(animationFrame);}
+  if(document.hidden){audioManager.pause();accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);renderer.setAnimationLoop(null);}
+  else{timer.reset();if(gameStarted)audioManager.resume();renderer.setAnimationLoop(animationFrame);}
 });
+window.addEventListener("pagehide",()=>audioManager.dispose(),{once:true});
 // Phone-friendly mode lowers render resolution, shadow-map cost and texture filtering.
 function setLowQuality(enabled) {
   lowQuality = !!enabled;
@@ -1044,7 +1081,11 @@ function setLowQuality(enabled) {
     nextGroundGeometry.setAttribute("uv1",nextGroundGeometry.attributes.uv);
     ground.geometry.dispose();ground.geometry=nextGroundGeometry;groundGeometry=nextGroundGeometry;
   }
-  bloomPass.setResolutionScale(lowQuality?0.5:1);
+  bloomPass.setResolutionScale(lowQuality?0.5:1);bloomFallbackPass.setResolutionScale(lowQuality?0.5:1);
+  audioManager.setQuality(lowQuality);
+  ssrEnabled=ssrAvailable&&!lowQuality&&!ssrAutoDisabled;
+  scenePass.setMRT(ssrEnabled?mrt({output:output,normal:packNormalToRGB(normalView),metalrough:vec2(metalness,roughness)}):mrt({output:output}));
+  renderPipeline.outputNode=buildFinalOutput(ssrEnabled);renderPipeline.needsUpdate=true;
   weatherManager.setQuality(lowQuality);
   if(qualityButton)qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
   renderer.setSize(window.innerWidth, window.innerHeight);
