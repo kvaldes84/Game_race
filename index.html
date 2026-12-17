@@ -105,9 +105,8 @@ const loadingStage = document.getElementById("loadingStage");
 const loadingStatus = document.getElementById("loadingStatus");
 let displayedProgress = 4;
 let completedAssetLoads = 0;
-// One HDRI, three road maps, eight ground maps plus the mask, and the car.
-// Desktop includes two displacement maps; phone quality intentionally skips them.
-const expectedAssetLoads = window.matchMedia("(pointer: coarse)").matches ? 12 : 14;
+// Low mode initially loads colour maps and the blend mask only.
+const expectedAssetLoads = lowQuality ? 6 : 14;
 function updateLoadingProgress(value, stage, status) {
   displayedProgress = Math.max(displayedProgress, Math.min(99, value));
   loadingFill.style.width = displayedProgress + "%";
@@ -256,6 +255,7 @@ const roadWidth=14;
 const roadRadius=180;
 const outerRadius=roadRadius+roadWidth/2;
 const innerRadius=roadRadius-roadWidth/2;
+const outerBarrierRadius=outerRadius+8;
 const trackLength=straightLength+2*outerRadius; // Z extent
 const trackWidth=2*outerRadius;                  // X extent
 
@@ -277,7 +277,6 @@ const groundMaterial = await buildBlendedGroundMaterial(
     invertMask: true
   }
 );
-const highQualityGroundDisplacement=groundMaterial.positionNode;
 let groundGeometry = new THREE.PlaneGeometry(
   trackWidth + 900,
   trackLength + 900,
@@ -425,7 +424,7 @@ function addBarrier(radius) {
   posts.count=count;posts.instanceMatrix.needsUpdate=true;posts.computeBoundingSphere();
   posts.castShadow=true;scene.add(posts);
 }
-addBarrier(outerRadius+8);
+addBarrier(outerBarrierRadius);
 
 function addRunoff(radius,width,color){
   const pts=stadiumPoints(radius,0.005,150);
@@ -506,6 +505,7 @@ scene.add(car);
 const bodyVisual = new THREE.Group();
 car.add(bodyVisual);
 const wheels = [];
+let vehicleBodyMesh = null;
 
 function splitIntoConnectedIslands(sourceGeometry) {
   const source = sourceGeometry;
@@ -655,6 +655,7 @@ let wheelIslands = islandInfo
 if (wheelIslands.length !== 4) {
   console.warn("Could not identify all four wheel islands in the GLB; keeping the complete car mesh.");
   const fallback = new THREE.Mesh(sourceGeometry, sourceMesh.material);
+  vehicleBodyMesh = fallback;
   fallback.scale.setScalar(carScale);
   fallback.position.set(-fullCenter.x*carScale, -modelMinY*carScale, -fullCenter.z*carScale);
   fallback.castShadow = true;
@@ -711,6 +712,7 @@ if (wheelIslands.length !== 4) {
       console.info("[Vehicle] Wheel island identified",{front:center.z>0,center:center.toArray(),size:item.size.toArray(),measuredRadius:rig.radius});
     } else {
       const bodyMesh = new THREE.Mesh(geometry, bodyPaintMaterial);
+      vehicleBodyMesh = bodyMesh;
       bodyMesh.castShadow = true;
       bodyMesh.receiveShadow = true;
       bodyVisual.add(bodyMesh);
@@ -725,6 +727,7 @@ if (wheelIslands.length !== 4) {
   const rubber = new THREE.MeshStandardMaterial({color:0x111214,roughness:0.95});
   const rim = new THREE.MeshStandardMaterial({color:0xaeb5b8,metalness:0.85,roughness:0.25});
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.85,0.55,4.2),paint);
+  vehicleBodyMesh = chassis;
   chassis.position.y=0.68; chassis.castShadow=true; bodyVisual.add(chassis);
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.45,0.72,1.95),glass);
   cabin.position.set(0,1.25,-0.18); cabin.castShadow=true; bodyVisual.add(cabin);
@@ -748,8 +751,8 @@ if (wheelIslands.length !== 4) {
 
 car.position.set(roadRadius,0,0);
 
-// Two compact spotlights and emissive tail lamps. The imported GLB contains
-// no separate brake-light nodes, so these are added as small visual elements.
+// Headlights and tail lamps are fitted to measured body bounds. The supplied GLB
+// has no separate brake-light nodes.
 const headlights=[];
 for(const side of [-1,1]){
   const lamp=new THREE.SpotLight(0xe4f0ff,1100,95,0.42,0.72,1.4);
@@ -757,10 +760,26 @@ for(const side of [-1,1]){
   const target=new THREE.Object3D();target.position.set(side*.55,.45,18);
   bodyVisual.add(lamp);bodyVisual.add(target);lamp.target=target;headlights.push(lamp);
 }
-const tailMaterial=new THREE.MeshStandardMaterial({color:0x320406,emissive:0xff1018,emissiveIntensity:.18,roughness:.35});
+const tailHousingMaterial=new THREE.MeshStandardMaterial({color:0x160b0d,metalness:.18,roughness:.34});
+const tailMaterial=new THREE.MeshStandardMaterial({color:0x7d1017,emissive:0xff1018,emissiveIntensity:.18,roughness:.28});
+bodyVisual.updateMatrixWorld(true);
+const tailBounds=new THREE.Box3().setFromObject(vehicleBodyMesh||bodyVisual);
+tailBounds.min.sub(car.position);tailBounds.max.sub(car.position);
+const tailSize=tailBounds.getSize(new THREE.Vector3());
+const tailCenter=tailBounds.getCenter(new THREE.Vector3());
+const tailLampWidth=THREE.MathUtils.clamp(tailSize.x*.16,.20,.30);
+const tailLampHeight=THREE.MathUtils.clamp(tailSize.y*.07,.055,.085);
+const tailLampX=tailSize.x*.34;
+const tailLampY=tailBounds.min.y+tailSize.y*.57;
+const tailLampZ=tailBounds.min.z-.012;
 for(const side of [-1,1]){
-  const tail=new THREE.Mesh(new THREE.BoxGeometry(.42,.13,.055),tailMaterial);
-  tail.position.set(side*.62,.82,-2.08);bodyVisual.add(tail);
+  const lampGroup=new THREE.Group();
+  lampGroup.position.set(tailCenter.x+side*tailLampX,tailLampY,tailLampZ);
+  const housing=new THREE.Mesh(new THREE.BoxGeometry(tailLampWidth+.035,tailLampHeight+.025,.04),tailHousingMaterial);
+  const lens=new THREE.Mesh(new THREE.BoxGeometry(tailLampWidth,tailLampHeight,.018),tailMaterial);
+  lens.position.z=-.022;
+  lampGroup.add(housing,lens);
+  bodyVisual.add(lampGroup);
 }
 const weatherManager=new WeatherManager({scene,renderer,sunlight,ambient:ambientLight,hdrTexture,roadMaterial:asphaltMat,headlights,bloomUniform:bloomStrength,ssrUniform:ssrWeatherStrength,lowQuality:()=>lowQuality});
 let savedWeather="sunny";
@@ -853,7 +872,7 @@ document.querySelectorAll(".control").forEach(button=>{
   button.addEventListener("lostpointercapture",release);
 });
 
-let speed=0, steering=0, currentSlip=0;
+let speed=0, steering=0, currentSlip=0, lateralVelocity=0;
 const maxSpeed=75,maxReverseSpeed=-8;
 const acceleration=7,reverseAcceleration=3,braking=14;
 const rollingFriction=.6,grassFriction=1.0;
@@ -993,10 +1012,38 @@ const simulatedCarPosition=car.position.clone();
 const renderCarPosition=car.position.clone();
 let simulatedCarYaw=car.rotation.y;
 const forwardVector=new THREE.Vector3();
+const rightVector=new THREE.Vector3();
+const collisionVelocity=new THREE.Vector3();
+const collisionNormal=new THREE.Vector3();
+const collisionTangent=new THREE.Vector3();
 const leftRear=new THREE.Vector3(),rightRear=new THREE.Vector3();
 const cameraWorldOffset=new THREE.Vector3();
 const cameraUpAxis=new THREE.Vector3(0,1,0);
 const speedReadout=document.getElementById("speed");
+
+function resolveOuterBarrierCollision(){
+  const centerZ=THREE.MathUtils.clamp(car.position.z,-halfStraight,halfStraight);
+  const dx=car.position.x,dz=car.position.z-centerZ;
+  const distance=Math.hypot(dx,dz);
+  const allowedDistance=outerBarrierRadius-.48-.95;
+  if(distance<=allowedDistance||distance<1e-5)return false;
+  collisionNormal.set(dx/distance,0,dz/distance);
+  car.position.x=collisionNormal.x*allowedDistance;
+  car.position.z=centerZ+collisionNormal.z*allowedDistance;
+  forwardVector.set(0,0,1).applyQuaternion(car.quaternion);
+  rightVector.set(1,0,0).applyQuaternion(car.quaternion);
+  collisionVelocity.copy(forwardVector).multiplyScalar(speed).addScaledVector(rightVector,lateralVelocity);
+  const outwardSpeed=collisionVelocity.dot(collisionNormal);
+  if(outwardSpeed>0){
+    collisionVelocity.addScaledVector(collisionNormal,-1.12*outwardSpeed);
+    const normalAfter=collisionVelocity.dot(collisionNormal);
+    collisionTangent.copy(collisionVelocity).addScaledVector(collisionNormal,-normalAfter).multiplyScalar(.94);
+    collisionVelocity.copy(collisionTangent).addScaledVector(collisionNormal,normalAfter);
+    speed=collisionVelocity.dot(forwardVector);
+    lateralVelocity=collisionVelocity.dot(rightVector);
+  }
+  return true;
+}
 
 function simulatePhysics(delta){
   const speedBeforeFrame = speed;
@@ -1021,15 +1068,28 @@ function simulatePhysics(delta){
   steering=THREE.MathUtils.damp(steering,steeringInput,steeringSmoothness,delta);
   const steerAngle=steering*maxSteerAngle;
   const requestedYawRate=speed*Math.tan(steerAngle)/wheelbase;
-  let yawRate=requestedYawRate;
   const lateralDemand=Math.abs(speed*requestedYawRate);
-  const cornerSlip=THREE.MathUtils.clamp((lateralDemand-16*weatherManager.grip)/18,0,1);
+  const gripScale=weatherManager.grip*(onTrack?1:.68);
+  const maxTireAcceleration=maxLateralAcceleration*gripScale;
+  const safeYawRate=maxTireAcceleration/Math.max(Math.abs(speed),.1);
+  const yawRate=THREE.MathUtils.clamp(requestedYawRate,-safeYawRate,safeYawRate);
+  car.rotation.y+=yawRate*delta;
+
+  // Lateral tyre force opposes body slip; yaw creates the acceleration
+  // needed to follow a curved path. This adds recoverable drift, not tank steering.
+  const tireLateralAcceleration=THREE.MathUtils.clamp(-lateralVelocity*12,-maxTireAcceleration,maxTireAcceleration);
+  lateralVelocity+=(tireLateralAcceleration-speed*yawRate)*delta;
+  const maxLateralSpeed=Math.max(1.8,Math.abs(speed)*.28);
+  lateralVelocity=THREE.MathUtils.clamp(lateralVelocity,-maxLateralSpeed,maxLateralSpeed);
+  const slipAngle=Math.atan2(Math.abs(lateralVelocity),Math.max(Math.abs(speed),2));
+  const angleSlip=THREE.MathUtils.clamp((slipAngle-.025)/.24,0,1);
+  const saturationSlip=THREE.MathUtils.clamp(
+    (lateralDemand-maxTireAcceleration*.82)/Math.max(maxTireAcceleration*.8,1),0,1
+  )*.55;
+  const cornerSlip=Math.max(angleSlip,saturationSlip);
   const brakeSlip=keys.brake?THREE.MathUtils.clamp((Math.abs(speed)-8)/34,0,1):0;
   const slipIntensity=Math.max(cornerSlip,brakeSlip);
   currentSlip=slipIntensity;
-  const safeYawRate=maxLateralAcceleration*weatherManager.grip/Math.max(Math.abs(speed),.1);
-  yawRate=THREE.MathUtils.clamp(yawRate,-safeYawRate,safeYawRate);
-  car.rotation.y+=yawRate*delta;
 
   // Acceleration-driven body attitude, isolated from the physics root/camera.
   const longitudinalAcceleration = (speed - speedBeforeFrame) / Math.max(delta, 1e-4);
@@ -1040,7 +1100,10 @@ function simulatePhysics(delta){
   bodyVisual.rotation.z = THREE.MathUtils.damp(bodyVisual.rotation.z, targetRoll, 7, delta);
 
   forwardVector.set(0,0,1).applyQuaternion(car.quaternion);
+  rightVector.set(1,0,0).applyQuaternion(car.quaternion);
   car.position.addScaledVector(forwardVector,speed*delta);
+  car.position.addScaledVector(rightVector,lateralVelocity*delta);
+  resolveOuterBarrierCollision();
   updateWheelRigs(wheels,speed,delta,steering,keys.brake,slipIntensity,Math.PI/6,keys.gas);
   tailMaterial.emissiveIntensity=keys.brake?3.2:0.18;
 
@@ -1084,6 +1147,7 @@ function simulatePhysics(delta){
 
 }
 
+let qualityChangeToken=0;
 const qualityButton=document.getElementById("qualityToggle");
 let initialAudioMuted=false,initialAudioVolume=.32;
 try{initialAudioMuted=localStorage.getItem("race-muted")==="1";const v=localStorage.getItem("race-volume");if(v!==null&&Number.isFinite(Number(v)))initialAudioVolume=THREE.MathUtils.clamp(Number(v),0,1);}catch(error){console.warn("[Audio] Saved sound preferences unavailable.",error);}
@@ -1095,7 +1159,7 @@ const ui=mountGameUI({
   initialLow:(()=>{try{const q=localStorage.getItem("race-quality");return q==="low"||(q===null&&lowQuality);}catch{return lowQuality;}})(),
   initialMuted:initialAudioMuted,initialVolume:initialAudioVolume,
   onAudioMute(value){audioManager.setMuted(value);},onAudioVolume(value){audioManager.setVolume(value);},
-  onStart(){audioManager.start();gameStarted=true;accumulator=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
+  onStart(){audioManager.start();gameStarted=true;accumulator=0;lateralVelocity=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
   onWeather(name){weatherManager.applyWeather(name,{transition:1.8});},
   onQuality(enabled){setLowQuality(enabled);},
   onMenu(){gameStarted=false;audioManager.stop();currentSlip=0;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);tailMaterial.emissiveIntensity=.18;}
@@ -1168,7 +1232,7 @@ document.addEventListener("visibilitychange",()=>{
 });
 window.addEventListener("pagehide",()=>audioManager.dispose(),{once:true});
 // Phone-friendly mode lowers render resolution, shadow-map cost and texture filtering.
-function setLowQuality(enabled) {
+async function setLowQuality(enabled) {
   lowQuality = !!enabled;
   try{localStorage.setItem("race-quality",lowQuality?"low":"high");}catch(error){console.warn("[UI] Could not save quality preference.",error);}
   renderer.setPixelRatio(lowQuality ? 1.25 : Math.min(window.devicePixelRatio, 2));
@@ -1179,7 +1243,14 @@ function setLowQuality(enabled) {
   sunlight.shadow.needsUpdate = true;
   gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
   gtaoPass.samples.value = lowQuality ? 4 : 8;
-  if(highQualityGroundDisplacement){groundMaterial.positionNode=lowQuality?null:highQualityGroundDisplacement;groundMaterial.needsUpdate=true;}
+  const qualityToken=++qualityChangeToken;
+  try{
+    await Promise.all([
+      asphaltMat.setQuality(lowQuality?"low":"high"),
+      groundMaterial.setQuality(lowQuality?"low":"high")
+    ]);
+  }catch(error){console.error("[Quality] Could not update ground texture quality.",error);}
+  if(qualityToken!==qualityChangeToken)return;
   const targetGroundSegments=lowQuality?1:256;
   if(groundGeometry.parameters.widthSegments!==targetGroundSegments){
     const nextGroundGeometry=new THREE.PlaneGeometry(trackWidth+900,trackLength+900,targetGroundSegments,targetGroundSegments);
