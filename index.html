@@ -653,6 +653,7 @@ function normalizeImportedCar(gltf, target, wheelList) {
     spinPivot.updateMatrixWorld(true);
     mesh.parent.remove(mesh);
     const localMatrix=spinPivot.matrixWorld.clone().invert().multiply(worldMatrix);
+    mesh.matrixAutoUpdate=true;
     localMatrix.decompose(mesh.position,mesh.quaternion,mesh.scale);
     spinPivot.add(mesh);
     const radius=Math.max(wheelSize.y,wheelSize.z)*.5;
