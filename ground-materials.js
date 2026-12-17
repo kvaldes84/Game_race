@@ -98,6 +98,7 @@ export async function buildBlendedGroundMaterial(asphaltFiles, grassFiles, maskU
     }
     if(revision!==qualityRevision)return;
     m.normalNode=aN&&gN?normalMap(mix(texture(aN,aUV),texture(gN,gUV),blendWeight)):null;
+    m.roughness=.9;
     m.roughnessNode=aR&&gR?mix(texture(aR,aUV).g,texture(gR,gUV).g,blendWeight):null;
     if(aD&&gD){
       const height=mix(texture(aD,aUV).r,texture(gD,gUV).r,blendWeight);
