@@ -77,7 +77,6 @@ canvas{display:block}
 <script type="module">
 import * as THREE from "three/webgpu";
 import { pass, mrt, normalView, builtinAOContext, screenUV, vec2 } from "three/tsl";
-import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { buildSurfaceMaterial, buildBlendedGroundMaterial } from "./ground-materials.js";
@@ -721,7 +720,8 @@ function isOnTrack(position){
   const distance=Math.hypot(position.x,position.z-closestZ);
   return distance>=innerRadius && distance<=outerRadius;
 }
-const cameraOffset=new THREE.Vector3(0,7,-12);
+// Close chase camera: 4.5 m (14.8 ft) behind the car, slightly above roof height.
+const cameraOffset=new THREE.Vector3(0,2.5,-4.5);
 const cameraTarget=new THREE.Vector3();
 const timer = new THREE.Timer();
 timer.connect(document);
@@ -807,10 +807,9 @@ gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
 const scenePass = pass(scene,camera);
 scenePass.contextNode = builtinAOContext(gtaoPass.getTextureNode().sample(screenUV).r);
 const sceneColor = scenePass.getTextureNode("output");
-const bloomPass = bloom(sceneColor,0.55,0.35,0.82);
-bloomPass.setResolutionScale(lowQuality ? 0.5 : 1);
+// Bloom removed: preserve natural exposure and material highlights.
 const vignette = screenUV.distance(vec2(0.5)).mul(0.13).oneMinus();
-renderPipeline.outputNode = sceneColor.add(bloomPass).mul(vignette);
+renderPipeline.outputNode = sceneColor.mul(vignette);
 
 let firstFrameRendered = false;
 renderer.setAnimationLoop(()=>{
@@ -867,8 +866,10 @@ renderer.setAnimationLoop(()=>{
   sunlight.shadow.camera.updateProjectionMatrix();
 
   const desiredCameraPosition=cameraOffset.clone().applyQuaternion(car.quaternion).add(car.position);
-  camera.position.lerp(desiredCameraPosition,1-Math.exp(-3.2*delta));
-  cameraTarget.copy(car.position);cameraTarget.y+=1.2;
+  // Keep the camera at the specified physical offset even at maximum speed.
+  // Position smoothing would create a speed-dependent trailing gap.
+  camera.position.copy(desiredCameraPosition);
+  cameraTarget.copy(car.position);cameraTarget.y+=0.9;
   camera.lookAt(cameraTarget);
 
   document.getElementById("speed").textContent=Math.round(Math.abs(speed)*3.6);
@@ -930,7 +931,6 @@ function setLowQuality(enabled) {
   sunlight.shadow.needsUpdate = true;
   gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
   gtaoPass.samples.value = lowQuality ? 4 : 8;
-  bloomPass.setResolutionScale(lowQuality ? 0.5 : 1);
   qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
