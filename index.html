@@ -504,7 +504,7 @@ const VEHICLE_PROFILES = {
     name:"2020 BMW M8 Competition",
     dimensions:{length:4.867,width:1.907,height:1.362}, wheelbase:2.827,
     mass:1960, frontWeight:.55, cgHeight:.50, wheelRadius:.35, yawInertia:3300,
-    turboLag:.32, turboSpoolFloor:.82, abs:true, brakeBias:.60,
+    turboLag:.32, turboSpoolFloor:.82,
     gears:[5.000,3.200,2.143,1.720,1.313,1.000,.823,.640], finalDrive:3.15,
     idleRpm:700, redlineRpm:7000, shiftTime:.13,
     // BMW's 750 Nm plateau ends at 5,860 rpm; 732 Nm at 6,000 rpm
@@ -520,7 +520,7 @@ const VEHICLE_PROFILES = {
     name:"1968 Ford GT40 Mk I Gulf",
     dimensions:{length:4.19,width:1.778,height:1.029}, wheelbase:2.413,
     mass:1075, frontWeight:.43, cgHeight:.40, wheelRadius:.31, yawInertia:900,
-    turboLag:0, turboSpoolFloor:1, abs:false, brakeBias:.60,
+    turboLag:0, turboSpoolFloor:1,
     gears:[2.23,1.53,1.21,1.00,.81], finalDrive:3.44,
     idleRpm:900, redlineRpm:7000, shiftTime:.30,
     // 536 Nm peak is an estimate; 504 Nm at 6,000 rpm corresponds
@@ -536,7 +536,7 @@ const VEHICLE_PROFILES = {
     name:"Toyota Supra A80 RZ",
     dimensions:{length:4.52,width:1.81,height:1.275}, wheelbase:2.550,
     mass:1510, frontWeight:.53, cgHeight:.50, wheelRadius:.32, yawInertia:2500,
-    turboLag:.45, turboSpoolFloor:.78, abs:true, brakeBias:.58,
+    turboLag:.45, turboSpoolFloor:.78,
     gears:[3.827,2.360,1.685,1.312,1.000,.793], finalDrive:3.266,
     idleRpm:750, redlineRpm:7000, shiftTime:.25,
     // JDM RZ calibration: 280 PS and approximately 431 Nm at 3,600 rpm.
@@ -559,7 +559,7 @@ try {
   if (savedCar && CAR_MODELS[savedCar]) selectedCar = savedCar;
 } catch (error) { console.warn("[Vehicle] Saved car preference unavailable.", error); }
 let vehicleProfile=VEHICLE_PROFILES[selectedCar];
-let currentGear=1, engineRpm=vehicleProfile.idleRpm, gearShiftTimer=0, turboSpool=1, yawRate=0;
+let currentGear=1, engineRpm=vehicleProfile.idleRpm, gearShiftTimer=0, turboSpool=0, yawRate=0;
 function torqueAtRpm(profile,rpm){
   const curve=profile.torque;
   if(rpm<=curve[0][0])return curve[0][1];
@@ -752,7 +752,7 @@ async function loadCarModel(modelKey) {
   while(nextVisual.children.length)bodyVisual.add(nextVisual.children[0]);
   wheels.splice(0,wheels.length,...nextWheels);
   vehicleProfile=VEHICLE_PROFILES[modelKey];
-  currentGear=1;engineRpm=vehicleProfile.idleRpm;gearShiftTimer=0;turboSpool=1;yawRate=0;
+  currentGear=1;engineRpm=vehicleProfile.idleRpm;gearShiftTimer=0;turboSpool=0;yawRate=0;
   headlights.length=0;
   nextVisual.traverse(object=>{if(object.isSpotLight)headlights.push(object);});
   vehicleBodyMesh=result.model;
