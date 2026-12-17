@@ -457,7 +457,7 @@ for(let i=0;i<treeCount;i++){
   const x=Math.cos(angle)*radius;
   const z=Math.sin(angle)*radius;
   const scale=.65+Math.random()*.9;
-  treeDummy.position.set(x,1.6*scale,z);
+  treeDummy.position.set(x,1.6,z);
   treeDummy.rotation.set(0,0,0);
   treeDummy.scale.setScalar(scale);
   treeDummy.updateMatrix();
@@ -589,8 +589,10 @@ if (sourceMeshes.length > 1) {
     normalizedModel.add(importedRoot);
     bodyVisual.add(normalizedModel);
   }else{
-    console.error("[Vehicle] Imported multi-mesh model has invalid bounds; using procedural fallback.");
-    carGLTF=null;
+    console.error("[Vehicle] Imported multi-mesh model has invalid bounds; retaining its original scale.");
+    const normalizedModel=new THREE.Group();
+    normalizedModel.add(importedRoot);
+    bodyVisual.add(normalizedModel);
   }
 }
 if (sourceMeshes.length === 1) {
@@ -930,10 +932,8 @@ const renderPipeline = new THREE.RenderPipeline(renderer);
 // Explicit output stage: scene -> SSR -> GTAO -> bloom -> ACES/sRGB -> vignette.
 renderPipeline.outputColorTransform = false;
 
-// Preserve the existing dedicated view-normal/depth pass for GTAO.
-const gtaoPass = null; // Initialized after the shared scene MRT is configured.
-gtaoPass.radius.value=0.55;gtaoPass.scale.value=1.0;
-gtaoPass.samples.value=lowQuality?4:8;gtaoPass.resolutionScale=lowQuality?0.5:1;
+// GTAO now consumes the depth and view-normal attachments from the scene pass.
+// Three.js r187 SSR example: packed view normals and metalness/roughness MRT.
 
 // Three.js r187 SSR example: packed view normals and metalness/roughness MRT.
 const scenePass=pass(scene,camera);
@@ -948,6 +948,8 @@ const normalTexture=scenePass.getTextureNode("viewNormal");
 const scenePassNormal=scenePass.getTextureNode("normal");
 const scenePassDepth=scenePass.getTextureNode("depth");
 const gtaoPass=ao(scenePassDepth,normalTexture,camera);
+gtaoPass.radius.value=0.55;gtaoPass.scale.value=1.0;
+gtaoPass.samples.value=lowQuality?4:8;gtaoPass.resolutionScale=lowQuality?0.5:1;
 const scenePassMetalRough=scenePass.getTextureNode("metalrough");
 const decodedSceneNormal=sample(uv=>unpackRGBToNormal(colorSpaceToWorking(scenePassNormal.sample(uv),THREE.SRGBColorSpace)));
 let ssrPass=null,ssrAvailable=false;
