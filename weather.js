@@ -2,10 +2,10 @@
 import * as THREE from "three/webgpu";
 
 const PRESETS = {
-  sunny: { fog:0xb7c7c9, density:0.00010, sun:2.7, sunColor:0xfff0d8, env:1.0, exposure:1.0, sky:0x91b4cb, head:false, rain:0, grip:1.0, shadows:true },
-  foggy: { fog:0x9eafb3, density:0.0020, sun:0.48, sunColor:0xc5d0d4, env:0.42, exposure:1.08, sky:0x9eafb3, head:true, rain:0, grip:1.0, shadows:false },
-  rainy: { fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:0.85, shadows:false },
-  night: { fog:0x07101e, density:0.00022, sun:0.10, sunColor:0x9cb9ed, env:0.12, exposure:1.35, sky:0x030817, head:true, rain:0, grip:1.0, shadows:false }
+  sunny: { fog:0xb7c7c9, density:0.00010, sun:2.7, sunColor:0xfff0d8, sunDir:[-0.48,0.78,0.42], ambient:0.8, bloom:0, env:1.0, exposure:1.0, sky:0x91b4cb, head:false, rain:0, grip:1.0, shadows:true },
+  foggy: { fog:0x9eafb3, density:0.0020, sun:0.48, sunColor:0xc5d0d4, sunDir:[-0.35,0.62,0.70], ambient:0.48, bloom:0, env:0.42, exposure:1.08, sky:0x9eafb3, head:true, rain:0, grip:1.0, shadows:false },
+  rainy: { fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, sunDir:[-0.22,0.94,0.28], ambient:0.4, bloom:0, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:0.85, shadows:false },
+  night: { fog:0x07101e, density:0.00022, sun:0.10, sunColor:0x9cb9ed, sunDir:[-0.3,0.9,0.2], ambient:0.12, bloom:0, env:0.12, exposure:1.35, sky:0x030817, head:true, rain:0, grip:1.0, shadows:false }
 };
 
 export class WeatherManager {
@@ -21,7 +21,7 @@ export class WeatherManager {
     this.fogFrom=new THREE.Color(this.current.fog);this.fogTo=new THREE.Color(this.current.fog);
     this.skyFrom=new THREE.Color(this.current.sky);this.skyTo=new THREE.Color(this.current.sky);
     this.sunFrom=new THREE.Color(this.current.sunColor);this.sunTo=new THREE.Color(this.current.sunColor);
-    this.sunDirection=new THREE.Vector3(-.48,.78,.42);this.sunDirectionTarget=this.sunDirection.clone();
+    this.sunDirection=new THREE.Vector3(-.48,.78,.42);this.sunDirectionFrom=this.sunDirection.clone();this.sunDirectionTarget=this.sunDirection.clone();
     scene.background=this.skyColor;
     this.rainCount=4000;
     const rainGeometry=new THREE.CylinderGeometry(0.006,0.006,0.42,4);
@@ -42,7 +42,7 @@ export class WeatherManager {
     this.elapsed=0; this.duration=Math.max(0.01,transition);
     this.fogFrom.copy(this.fog.color);this.fogTo.set(this.target.fog);
     this.skyFrom.copy(this.skyColor);this.skyTo.set(this.target.sky);
-    this.sunFrom.copy(this.sunlight.color);this.sunTo.set(this.target.sunColor);
+    this.sunFrom.copy(this.sunlight.color);this.sunTo.set(this.target.sunColor);this.sunDirectionFrom.copy(this.sunDirection);this.sunDirectionTarget.set(...this.target.sunDir).normalize();
     if(transition<=0){this.elapsed=this.duration;this.current={...this.target};}
   }
   setQuality(low) {
@@ -53,10 +53,11 @@ export class WeatherManager {
   update(delta,camera,car,speed=0) {
     this.elapsed=Math.min(this.duration,this.elapsed+delta);
     const t=THREE.MathUtils.smoothstep(this.elapsed/this.duration,0,1);
-    for(const k of ["density","sun","env","exposure","grip"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
+    for(const k of ["density","sun","ambient","env","exposure","grip","bloom"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
     this.fog.color.copy(this.fogFrom).lerp(this.fogTo,t);this.fog.density=this.current.density;
     this.skyColor.copy(this.skyFrom).lerp(this.skyTo,t);
-    this.sunlight.intensity=this.current.sun;this.sunlight.color.copy(this.sunFrom).lerp(this.sunTo,t);
+    this.sunlight.intensity=this.current.sun;this.sunlight.color.copy(this.sunFrom).lerp(this.sunTo,t);this.sunDirection.copy(this.sunDirectionFrom).lerp(this.sunDirectionTarget,t).normalize();
+    this.ambient.intensity=this.current.ambient;
     this.scene.environmentIntensity=this.current.env;this.renderer.toneMappingExposure=this.current.exposure;
     this.grip=this.current.grip;
     this.sunlight.position.copy(car.position).addScaledVector(this.sunDirection,250);
