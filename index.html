@@ -953,14 +953,6 @@ function simulatePhysics(delta){
     particle.sprite.scale.set(scale,scale,1);
   }
 
-  renderPipeline.render();
-  if (!firstFrameRendered) {
-    firstFrameRendered = true;
-    finishLoadingScreen();
-  }
-});
-
-
 }
 
 const ui=mountGameUI({
