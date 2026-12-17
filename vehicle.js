@@ -36,6 +36,7 @@ export function createWheelRig({ mesh, center, front, parent }) {
   let radius = 0;
   if(mesh.geometry){
     mesh.geometry.computeBoundingBox();
+    mesh.geometry.computeBoundingSphere();
     const size=mesh.geometry.boundingBox.getSize(new THREE.Vector3());
     // The GLB wheel axle is local X; Y/Z bounds therefore define tyre diameter.
     radius=Math.max(size.y,size.z)*0.5;
