@@ -4,16 +4,16 @@ import * as THREE from "three/webgpu";
 export const RAIN_GRIP_MULTIPLIER = 0.85;
 
 const PRESETS = {
-  sunny: { fog:0xb7c7c9, density:0.00010, sun:2.7, sunColor:0xfff0d8, sunDir:[-0.48,0.78,0.42], ambient:0.8, ambientColor:0xdcecff, groundColor:0x526044, bloom:0, stars:0, skyCover:0, env:1.0, exposure:1.0, sky:0x91b4cb, head:false, rain:0, grip:1.0, shadows:true },
-  foggy: { fog:0x9eafb3, density:0.0020, sun:0.48, sunColor:0xc5d0d4, sunDir:[-0.35,0.62,0.70], ambient:0.48, ambientColor:0xc5d0d4, groundColor:0x59636a, bloom:0.12, stars:0, skyCover:1, env:0.42, exposure:1.08, sky:0x9eafb3, head:true, rain:0, grip:1.0, shadows:false },
-  rainy: { fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, sunDir:[-0.22,0.94,0.28], ambient:0.4, ambientColor:0x9ca8ae, groundColor:0x414b53, bloom:0.06, stars:0, skyCover:1, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:RAIN_GRIP_MULTIPLIER, shadows:false },
-  night: { fog:0x07101e, density:0.00022, sun:0.10, sunColor:0x9cb9ed, sunDir:[-0.3,0.9,0.2], ambient:0.12, ambientColor:0x7894cf, groundColor:0x111a35, bloom:0.22, stars:1, skyCover:1, env:0.12, exposure:1.35, sky:0x030817, head:true, rain:0, grip:1.0, shadows:false }
+  sunny: { ssr:0.20, fog:0xb7c7c9, density:0.00010, sun:2.7, sunColor:0xfff0d8, sunDir:[-0.48,0.78,0.42], ambient:0.8, ambientColor:0xdcecff, groundColor:0x526044, bloom:0, stars:0, skyCover:0, env:1.0, exposure:1.0, sky:0x91b4cb, head:false, rain:0, grip:1.0, shadows:true },
+  foggy: { ssr:0.025, fog:0x9eafb3, density:0.0020, sun:0.48, sunColor:0xc5d0d4, sunDir:[-0.35,0.62,0.70], ambient:0.48, ambientColor:0xc5d0d4, groundColor:0x59636a, bloom:0.12, stars:0, skyCover:1, env:0.42, exposure:1.08, sky:0x9eafb3, head:true, rain:0, grip:1.0, shadows:false },
+  rainy: { ssr:0.92, fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, sunDir:[-0.22,0.94,0.28], ambient:0.4, ambientColor:0x9ca8ae, groundColor:0x414b53, bloom:0.06, stars:0, skyCover:1, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:RAIN_GRIP_MULTIPLIER, shadows:false },
+  night: { ssr:0.56, fog:0x07101e, density:0.00022, sun:0.10, sunColor:0x9cb9ed, sunDir:[-0.3,0.9,0.2], ambient:0.12, ambientColor:0x7894cf, groundColor:0x111a35, bloom:0.22, stars:1, skyCover:1, env:0.12, exposure:1.35, sky:0x030817, head:true, rain:0, grip:1.0, shadows:false }
 };
 
 export class WeatherManager {
-  constructor({scene,renderer,sunlight,ambient,hdrTexture,roadMaterial,headlights,bloomUniform,lowQuality=()=>false}) {
+  constructor({scene,renderer,sunlight,ambient,hdrTexture,roadMaterial,headlights,bloomUniform,ssrUniform,lowQuality=()=>false}) {
     this.scene=scene; this.renderer=renderer; this.sunlight=sunlight; this.ambient=ambient;
-    this.hdrTexture=hdrTexture; this.roadMaterial=roadMaterial; this.headlights=headlights;this.bloomUniform=bloomUniform;
+    this.hdrTexture=hdrTexture; this.roadMaterial=roadMaterial; this.headlights=headlights;this.bloomUniform=bloomUniform;this.ssrUniform=ssrUniform;
     this.roadDryColor=roadMaterial?.color?.clone?.()||new THREE.Color(0xffffff);this.roadWetColor=new THREE.Color(0x777e83);
     this.lowQuality=lowQuality; this.name="sunny"; this.grip=1;
     this.current={...PRESETS.sunny}; this.from={...this.current}; this.target={...this.current};
@@ -75,12 +75,13 @@ export class WeatherManager {
   update(delta,camera,car,speed=0) {
     this.elapsed=Math.min(this.duration,this.elapsed+delta);
     const t=THREE.MathUtils.smoothstep(this.elapsed/this.duration,0,1);
-    for(const k of ["density","sun","ambient","env","exposure","grip","bloom","rain","stars","skyCover"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
+    for(const k of ["density","sun","ambient","env","exposure","grip","bloom","ssr","rain","stars","skyCover"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
     this.fog.color.copy(this.fogFrom).lerp(this.fogTo,t);this.fog.density=this.current.density;
     this.skyColor.copy(this.skyFrom).lerp(this.skyTo,t);this.skyDome.material.color.copy(this.skyColor);this.skyDome.material.opacity=this.current.skyCover;this.skyDome.position.copy(camera.position);
     this.sunlight.intensity=this.current.sun;this.sunlight.color.copy(this.sunFrom).lerp(this.sunTo,t);this.sunDirection.copy(this.sunDirectionFrom).lerp(this.sunDirectionTarget,t).normalize();
     this.ambient.intensity=this.current.ambient;this.ambient.color.copy(this.ambientFrom).lerp(this.ambientTo,t);this.ambient.groundColor.copy(this.groundFrom).lerp(this.groundTo,t);
     if(this.bloomUniform)this.bloomUniform.value=this.current.bloom;
+    if(this.ssrUniform)this.ssrUniform.value=this.current.ssr;
     this.starField.visible=this.current.stars>0.01;this.starField.material.opacity=.85*this.current.stars;this.starField.position.copy(camera.position);
     this.scene.environmentIntensity=this.current.env;this.renderer.toneMappingExposure=this.current.exposure;
     this.grip=this.current.grip;
