@@ -27,6 +27,7 @@ export async function buildSurfaceMaterial(files, opts = {}) {
   const m = new THREE.MeshStandardNodeMaterial();
   const color = await tryLoad(files.color, { srgb: true, manager });
   let normal=null,rough=null,ao=null,disp=null;
+  let qualityRevision=0;
   const loadHighMaps = async () => {
     const maps = await Promise.all([
       normal || tryLoad(files.normal, { manager }),
@@ -38,8 +39,13 @@ export async function buildSurfaceMaterial(files, opts = {}) {
     for (const map of [normal,rough,ao,disp]) setRepeat(map,repeat);
   };
   const setQuality = async next => {
+    const revision=++qualityRevision;
     if (next === 'high') await loadHighMaps();
-    else normal=rough=ao=disp=null;
+    else {
+      for(const map of [normal,rough,ao,disp]) map?.dispose();
+      normal=rough=ao=disp=null;
+    }
+    if(revision!==qualityRevision)return;
     m.map=color;m.normalMap=normal;m.roughnessMap=rough;
     m.roughness=rough?1:.9;m.aoMap=ao;m.displacementMap=disp;
     if(disp){m.displacementScale=displacementScale;m.displacementBias=-displacementScale*.5;}
@@ -71,6 +77,7 @@ export async function buildBlendedGroundMaterial(asphaltFiles, grassFiles, maskU
   const blendWeight=smoothstep(maskSharpness[0],maskSharpness[1],grassMask);
   const m=new THREE.MeshStandardNodeMaterial();
   m.colorNode=mix(texture(aC,aUV),texture(gC,gUV),blendWeight);
+  let qualityRevision=0;
   const loadHighMaps=async()=>{
     const maps=await Promise.all([
       aN||tryLoad(asphaltFiles.normal,{manager}),
@@ -83,8 +90,13 @@ export async function buildBlendedGroundMaterial(asphaltFiles, grassFiles, maskU
     [aN,aR,aD,gN,gR,gD]=maps;
   };
   const setQuality=async next=>{
+    const revision=++qualityRevision;
     if(next==='high')await loadHighMaps();
-    else aN=aR=aD=gN=gR=gD=null;
+    else {
+      for(const map of [aN,aR,aD,gN,gR,gD]) map?.dispose();
+      aN=aR=aD=gN=gR=gD=null;
+    }
+    if(revision!==qualityRevision)return;
     m.normalNode=aN&&gN?normalMap(mix(texture(aN,aUV),texture(gN,gUV),blendWeight)):null;
     m.roughnessNode=aR&&gR?mix(texture(aR,aUV).g,texture(gR,gUV).g,blendWeight):null;
     if(aD&&gD){
