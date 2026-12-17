@@ -60,6 +60,7 @@ import { pass, mrt, normalView, builtinAOContext, screenUV, vec2 } from "three/t
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import { EXRLoader } from "three/addons/loaders/EXRLoader.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 // ------------------------------------------------------------
@@ -118,25 +119,29 @@ try {
 // CC0 PBR TEXTURES - downloaded locally into /assets
 // ------------------------------------------------------------
 const textureLoader = new THREE.TextureLoader();
+const exrLoader = new EXRLoader();
 
 async function loadPBRSet(assetName, fallbackColor) {
-  const paths = [
-    `assets/${assetName}_diff_2k.jpg`,
-    `assets/${assetName}_nor_gl_2k.jpg`,
-    `assets/${assetName}_rough_2k.jpg`,
-    `assets/${assetName}_ao_2k.jpg`
-  ];
+  // These filenames and formats match the files committed in assets/.
+  // Poly Haven supplies color as JPG and normal/roughness as EXR here;
+  // ambient-occlusion maps are not present in this asset set.
+  const colorPath = `assets/${assetName}_diff_2k.jpg`;
+  const normalPath = `assets/${assetName}_nor_gl_2k.exr`;
+  const roughnessPath = `assets/${assetName}_rough_2k.exr`;
   try {
-    const [color, normal, roughness, ao] = await Promise.all(paths.map(path => textureLoader.loadAsync(path)));
+    const [color, normal, roughness] = await Promise.all([
+      textureLoader.loadAsync(colorPath),
+      exrLoader.loadAsync(normalPath),
+      exrLoader.loadAsync(roughnessPath)
+    ]);
     color.colorSpace = THREE.SRGBColorSpace;
-    for (const map of [color, normal, roughness, ao]) {
+    normal.colorSpace = THREE.NoColorSpace;
+    roughness.colorSpace = THREE.NoColorSpace;
+    for (const map of [color, normal, roughness]) {
       map.wrapS = map.wrapT = THREE.RepeatWrapping;
       map.anisotropy = 8;
     }
-    normal.colorSpace = THREE.NoColorSpace;
-    roughness.colorSpace = THREE.NoColorSpace;
-    ao.colorSpace = THREE.NoColorSpace;
-    return { color, normal, roughness, ao };
+    return { color, normal, roughness, ao: null };
   } catch (error) {
     console.warn(`Optional PBR textures missing for ${assetName}; using a plain material fallback.`, error);
     return { color: null, normal: null, roughness: null, ao: null, fallbackColor };
@@ -434,9 +439,9 @@ function splitIntoConnectedIslands(sourceGeometry) {
 const gltfLoader = new GLTFLoader();
 let carGLTF = null;
 try {
-  carGLTF = await gltfLoader.loadAsync("assets/car.glb");
+  carGLTF = await gltfLoader.loadAsync("assets/realistic-modern-realistic-modern-car.glb");
 } catch (error) {
-  console.warn("Car model missing or failed to load (assets/car.glb). Using a procedural fallback car.", error);
+  console.warn("Car model missing or failed to load (assets/realistic-modern-car.glb). Using a procedural fallback car.", error);
 }
 if (carGLTF) {
 const importedRoot = carGLTF.scene;
@@ -550,7 +555,7 @@ if (wheelIslands.length !== 4) {
   }
 }
 } else {
-  // Simple self-contained fallback so the game remains playable before car.glb is uploaded.
+  // Simple self-contained fallback so the game remains playable before realistic-modern-car.glb is uploaded.
   const paint = new THREE.MeshStandardMaterial({color:0xb51f24,metalness:0.55,roughness:0.3});
   const glass = new THREE.MeshStandardMaterial({color:0x182a35,metalness:0.25,roughness:0.18});
   const rubber = new THREE.MeshStandardMaterial({color:0x111214,roughness:0.95});
@@ -675,7 +680,8 @@ function isOnTrack(position){
 }
 const cameraOffset=new THREE.Vector3(0,7,-12);
 const cameraTarget=new THREE.Vector3();
-const clock=new THREE.Clock();
+const timer = new THREE.Timer();
+timer.connect(document);
 
 
 // ------------------------------------------------------------
@@ -764,7 +770,8 @@ const vignette = screenUV.distance(vec2(0.5)).mul(0.13).oneMinus();
 renderPipeline.outputNode = sceneColor.add(bloomPass).mul(vignette);
 
 renderer.setAnimationLoop(()=>{
-  const delta=Math.min(clock.getDelta(),.05);
+  timer.update();
+  const delta=Math.min(timer.getDelta(),.05);
   const speedBeforeFrame = speed;
   const onTrack=isOnTrack(car.position);
   const traction=onTrack?1:.3;
