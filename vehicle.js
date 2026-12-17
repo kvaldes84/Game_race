@@ -33,19 +33,17 @@ export function createWheelRig({ mesh, center, front, parent }) {
   mesh.position.set(0,0,0);
   mesh.updateMatrixWorld(true);
 
-  const p = mesh.geometry?.attributes?.position;
   let radius = 0;
-  if (p) {
-    const rotated = new THREE.Vector3();
-    for (let i=0; i<p.count; i++) {
-      rotated.set(p.getX(i),p.getY(i),p.getZ(i)).applyQuaternion(mesh.quaternion);
-      radius=Math.max(radius,Math.hypot(rotated.y,rotated.z));
-    }
+  if(mesh.geometry){
+    mesh.geometry.computeBoundingBox();
+    const size=mesh.geometry.boundingBox.getSize(new THREE.Vector3());
+    // The GLB wheel axle is local X; Y/Z bounds therefore define tyre diameter.
+    radius=Math.max(size.y,size.z)*0.5;
   }
-  if (!(radius > 0.05 && radius < 1.5)) {
-    const box = new THREE.Box3().setFromObject(mesh);
-    const size = box.getSize(new THREE.Vector3());
-    radius = Math.max(size.y,size.z)*0.5;
+  if(!(radius>0.05&&radius<1.5)){
+    const box=new THREE.Box3().setFromObject(mesh);
+    const size=box.getSize(new THREE.Vector3());
+    radius=Math.max(size.y,size.z)*0.5;
   }
   return { steeringPivot, spinPivot, pivot: anchor, front, radius, steerAngle: 0 };
 }
