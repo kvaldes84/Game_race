@@ -137,7 +137,26 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
-await renderer.init();
+try {
+  await renderer.init();
+} catch (error) {
+  console.error("[Renderer] Graphics initialization failed.", error);
+  const fatal=document.createElement("div");
+  fatal.style.cssText="position:fixed;inset:0;z-index:100000;display:grid;place-content:center;padding:28px;background:#080d12;color:white;font:16px/1.5 Arial;text-align:center";
+  fatal.innerHTML='<h2>Graphics could not start</h2><p>This browser or device could not initialize the renderer. Update the browser or try a device with WebGPU/WebGL2 support.</p><button style="padding:14px 22px;font-size:16px" onclick="location.reload()">Reload</button>';
+  document.body.appendChild(fatal);
+  throw error;
+}
+const backendName = renderer.backend?.isWebGPUBackend ? "WebGPU" : "WebGL fallback";
+console.info("[Renderer] Active backend:", backendName);
+const graphicsDevice = renderer.backend?.device;
+if (graphicsDevice?.lost) graphicsDevice.lost.then(info => {
+  console.error("[Renderer] Graphics device lost:", info);
+  const lost=document.createElement("div");
+  lost.style.cssText="position:fixed;inset:0;z-index:100000;display:grid;place-content:center;padding:28px;background:#080d12;color:white;font:16px/1.5 Arial;text-align:center";
+  lost.innerHTML='<h2>Graphics device lost</h2><p>The graphics device stopped responding. Reload the game to restore it.</p><button style="padding:14px 22px;font-size:16px" onclick="location.reload()">Reload</button>';
+  document.body.appendChild(lost);
+});
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth/window.innerHeight, 0.1, 5000);
 camera.position.set(0, 8, 14);
