@@ -40,6 +40,16 @@ body{margin:0;overflow:hidden;background:#9eb6c4;font-family:Arial,sans-serif;to
 canvas{display:block}
 #hud{position:fixed;top:15px;left:15px;z-index:5;color:#fff;background:rgba(8,15,20,.72);padding:12px 16px;border:1px solid rgba(255,255,255,.2);border-radius:8px;font-size:14px;line-height:1.6;pointer-events:none;text-shadow:0 1px 2px #000}
 #qualityToggle{pointer-events:auto;margin-top:7px;padding:6px 9px;border:1px solid rgba(255,255,255,.55);border-radius:5px;background:rgba(255,255,255,.12);color:#fff;font-size:12px;cursor:pointer}
+#loadingScreen{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#182630 0%,#080d12 72%);color:#fff;transition:opacity .45s ease,visibility .45s ease}
+#loadingScreen.done{opacity:0;visibility:hidden;pointer-events:none}
+.loadingPanel{width:min(440px,calc(100vw - 48px));padding:30px 26px;text-align:center;border:1px solid rgba(255,255,255,.18);border-radius:12px;background:rgba(5,11,16,.78);box-shadow:0 18px 70px rgba(0,0,0,.5)}
+.loadingMark{font-size:12px;letter-spacing:.32em;color:#ff4b42;font-weight:800}
+.loadingTitle{margin:12px 0 6px;font-size:clamp(25px,6vw,38px);font-weight:900;font-style:italic;letter-spacing:.06em}
+.loadingSubtitle{font-size:11px;letter-spacing:.2em;color:#a9bac4;text-transform:uppercase}
+.loadingTrack{height:12px;margin:25px 0 10px;padding:2px;overflow:hidden;border-radius:20px;background:#26343d;border:1px solid #53636c}
+#loadingFill{height:100%;width:4%;border-radius:20px;background:linear-gradient(90deg,#b71924,#ff5548 65%,#ffd28a);box-shadow:0 0 14px rgba(255,65,55,.65);transition:width .18s ease}
+.loadingMeta{display:flex;justify-content:space-between;gap:12px;font:11px/1.5 monospace;color:#d3dce1}
+#loadingStatus{margin-top:14px;min-height:18px;font-size:12px;color:#a9bac4}
 #touchControls{display:none;position:fixed;bottom:25px;left:0;right:0;z-index:10;justify-content:space-between;padding:0 22px;pointer-events:none}
 .controlGroup{display:flex;gap:12px;align-items:end}
 .control{width:65px;height:65px;border:2px solid rgba(255,255,255,.7);border-radius:16px;background:rgba(20,20,20,.65);color:white;font-size:24px;font-weight:bold;pointer-events:auto;touch-action:none;user-select:none}
@@ -48,6 +58,16 @@ canvas{display:block}
 </style>
 </head>
 <body>
+<div id="loadingScreen" role="status" aria-live="polite">
+  <div class="loadingPanel">
+    <div class="loadingMark">GRID START // WEBGPU</div>
+    <div class="loadingTitle">RACE PREPARATION</div>
+    <div class="loadingSubtitle">Building your track experience</div>
+    <div class="loadingTrack"><div id="loadingFill"></div></div>
+    <div class="loadingMeta"><span id="loadingStage">INITIALIZING GRAPHICS</span><strong id="loadingPercent">4%</strong></div>
+    <div id="loadingStatus">Warming up the renderer…</div>
+  </div>
+</div>
 <div id="hud"><strong>WEBGPU RACER</strong><br>Speed: <span id="speed">0</span> km/h<br>Arrow keys / WASD to drive<br><button id="qualityToggle" type="button">Low quality: OFF</button></div>
 <div id="touchControls">
   <div class="controlGroup"><button class="control" data-control="left">◀</button><button class="control" data-control="right">▶</button></div>
@@ -62,6 +82,37 @@ import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { buildSurfaceMaterial, buildBlendedGroundMaterial } from "./ground-materials.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+// ------------------------------------------------------------
+// ASSET PROGRESS UI AND SHARED LOADING MANAGER
+// ------------------------------------------------------------
+const loadingScreen = document.getElementById("loadingScreen");
+const loadingFill = document.getElementById("loadingFill");
+const loadingPercent = document.getElementById("loadingPercent");
+const loadingStage = document.getElementById("loadingStage");
+const loadingStatus = document.getElementById("loadingStatus");
+let displayedProgress = 4;
+function updateLoadingProgress(value, stage, status) {
+  displayedProgress = Math.max(displayedProgress, Math.min(99, value));
+  loadingFill.style.width = displayedProgress + "%";
+  loadingPercent.textContent = Math.round(displayedProgress) + "%";
+  if (stage) loadingStage.textContent = stage;
+  if (status) loadingStatus.textContent = status;
+}
+const loadingManager = new THREE.LoadingManager();
+loadingManager.onStart = () => updateLoadingProgress(5, "LOADING ASSETS", "Loading environment, surfaces and vehicle…");
+loadingManager.onProgress = (url, loaded, total) => {
+  const percent = total > 0 ? 5 + (loaded / total) * 85 : 5;
+  updateLoadingProgress(percent, "LOADING ASSETS", `Loaded ${loaded} of ${total} files`);
+};
+loadingManager.onError = (url) => {
+  loadingStatus.textContent = "A texture could not be loaded; using available material fallbacks…";
+};
+function finishLoadingScreen() {
+  updateLoadingProgress(100, "GRID READY", "All requested assets processed. Start your engine.");
+  loadingScreen.classList.add("done");
+  window.setTimeout(() => loadingScreen.remove(), 550);
+}
 
 // ------------------------------------------------------------
 // SCENE, RENDERER AND CAMERA
@@ -106,7 +157,7 @@ scene.add(sunlight.target);
 // glass, metal and other physically based materials.
 let hdrTexture = null;
 try {
-  hdrTexture = await new HDRLoader().loadAsync("assets/soliltude_2k.hdr");
+  hdrTexture = await new HDRLoader(loadingManager).loadAsync("assets/soliltude_2k.hdr");
   hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
   scene.background = hdrTexture;
   scene.environment = hdrTexture;
@@ -139,7 +190,7 @@ const grassMaskFile = "assets/leafy_grass_mask_2k.png";
 // asphalt/grass material and the full-size grass mask.
 const asphaltMat = await buildSurfaceMaterial(
   { ...asphaltFiles, displacement: null },
-  { repeat: 0.5, quality: materialQuality }
+  { repeat: 0.5, quality: materialQuality, manager: loadingManager }
 );
 
 const concreteMat = new THREE.MeshStandardMaterial({
@@ -172,7 +223,9 @@ const groundMaterial = await buildBlendedGroundMaterial(
     grassRepeat: 60,
     maskSharpness: [0.4, 0.6],
     displacementScale: 0.12,
-    quality: materialQuality
+    quality: materialQuality,
+    manager: loadingManager,
+    invertMask: true
   }
 );
 const groundGeometry = new THREE.PlaneGeometry(
@@ -420,7 +473,7 @@ function splitIntoConnectedIslands(sourceGeometry) {
   return islands;
 }
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = new GLTFLoader(loadingManager);
 let carGLTF = null;
 try {
   carGLTF = await gltfLoader.loadAsync("assets/realistic-modern-car.glb");
@@ -873,6 +926,7 @@ function setLowQuality(enabled) {
 }
 qualityButton.addEventListener("click", () => setLowQuality(!lowQuality));
 setLowQuality(lowQuality);
+finishLoadingScreen();
 
 window.addEventListener("resize",()=>{
   camera.aspect=window.innerWidth/window.innerHeight;
