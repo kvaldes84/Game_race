@@ -597,8 +597,6 @@ if (wheelIslands.length !== 4) {
 
     if (wheelSet.has(geometry)) {
       const center = item.center;
-      const pivot = new THREE.Group();
-      pivot.position.copy(center);
       const localGeometry = geometry.clone();
       const localPos = localGeometry.attributes.position;
       for (let i=0;i<localPos.count;i++) {
