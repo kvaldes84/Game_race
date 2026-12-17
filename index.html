@@ -511,14 +511,14 @@ const VEHICLE_PROFILES = {
     mass:1075, wheelRadius:.31, gears:[2.23,1.53,1.21,1.00,.81], finalDrive:3.44,
     idleRpm:900, redlineRpm:7000, shiftTime:.30,
     torque:[[900,300],[2500,420],[5000,536],[6000,504],[7000,430]],
-    cd:.40, frontalArea:1.6, tireMu:1.00, launchG:.78, brakeDecel:8.35, maxSpeed:89.0,
+    cd:.40, frontalArea:1.6, tireMu:1.00, launchG:.68, brakeDecel:8.35, maxSpeed:89.0,
     drive:"RWD", frontDriveShare:0
   },
   supra: {
     mass:1510, wheelRadius:.32, gears:[3.827,2.360,1.685,1.312,1.000,.793], finalDrive:3.266,
     idleRpm:750, redlineRpm:7000, shiftTime:.25,
     torque:[[750,240],[2000,310],[3600,435],[4500,435],[6000,400],[7000,330]],
-    cd:.32, frontalArea:1.95, tireMu:1.00, launchG:.72, brakeDecel:9.7, maxSpeed:69.4,
+    cd:.32, frontalArea:1.95, tireMu:1.00, launchG:.58, brakeDecel:9.7, maxSpeed:69.4,
     drive:"RWD", frontDriveShare:0
   }
 };
@@ -527,6 +527,11 @@ const CAR_MODELS = {
   gt40: { label: "1968 Ford GT40 Mk I (Gulf)", file: "assets/ford_gt40.glb" },
   supra: { label: "Toyota Supra MK4 A80", file: "assets/toyota_supra_mk4_a80.glb" }
 };
+let selectedCar = "bmw";
+try {
+  const savedCar = localStorage.getItem("race-car");
+  if (savedCar && CAR_MODELS[savedCar]) selectedCar = savedCar;
+} catch (error) { console.warn("[Vehicle] Saved car preference unavailable.", error); }
 let vehicleProfile=VEHICLE_PROFILES[selectedCar];
 let currentGear=1, engineRpm=vehicleProfile.idleRpm, gearShiftTimer=0;
 function torqueAtRpm(profile,rpm){
@@ -540,11 +545,6 @@ function torqueAtRpm(profile,rpm){
   }
   return curve[curve.length-1][1];
 }
-let selectedCar = "bmw";
-try {
-  const savedCar = localStorage.getItem("race-car");
-  if (savedCar && CAR_MODELS[savedCar]) selectedCar = savedCar;
-} catch (error) { console.warn("[Vehicle] Saved car preference unavailable.", error); }
 
 const car = new THREE.Group();
 car.name = "PlayerCar";
