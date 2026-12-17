@@ -8,7 +8,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export class AudioManager {
   constructor({lowQuality=false,initialMuted=false,initialVolume=masterVolume}={}) {
     this.lowQuality=!!lowQuality;this.muted=!!initialMuted;this.volume=clamp(Number(initialVolume)||0,0,1);
-    this.context=null;this.nodes=null;this.oscillators=[];this.active=false;this.unavailable=false;
+    this.context=null;this.nodes=null;this.oscillators=[];this.retiringOscillators=[];this.active=false;this.unavailable=false;
     this.rpm=idleRpm;this.gear=1;this.slip=0;this.tyreActive=false;this.shiftTime=0;this.pauseToken=0;
   }
   start() {
@@ -43,10 +43,23 @@ export class AudioManager {
     if(!this.context||!this.nodes)return;
     while(this.oscillators.length<count){
       const i=this.oscillators.length,o=this.context.createOscillator(),g=this.context.createGain();
-      o.type=i===1?"square":"sawtooth";o.detune.value=i===0?-4:i===1?5:9;g.gain.value=i===0?.15:i===1?.045:.022;
-      o.connect(g);g.connect(this.nodes.engineFilter);o.start();this.oscillators.push({oscillator:o,gain:g});
+      o.type=i===1?"square":"sawtooth";o.detune.value=i===0?-4:i===1?5:9;
+      const targetGain=i===0?.15:i===1?.045:.022;g.gain.value=0;
+      o.connect(g);g.connect(this.nodes.engineFilter);o.start();
+      g.gain.setTargetAtTime(targetGain,this.context.currentTime,.055);
+      this.oscillators.push({oscillator:o,gain:g});
     }
-    while(this.oscillators.length>count){const x=this.oscillators.pop();try{x.oscillator.stop();}catch{}x.oscillator.disconnect();x.gain.disconnect();}
+    while(this.oscillators.length>count){
+      const x=this.oscillators.pop();
+      x.gain.gain.setTargetAtTime(0,this.context.currentTime,.025);
+      this.retiringOscillators.push(x);
+      window.setTimeout(()=>{
+        const index=this.retiringOscillators.indexOf(x);
+        if(index<0)return;
+        try{x.oscillator.stop();}catch{}
+        x.oscillator.disconnect();x.gain.disconnect();this.retiringOscillators.splice(index,1);
+      },180);
+    }
   }
   setQuality(low){this.lowQuality=!!low;if(this.nodes)this.ensureOscillatorCount(this.lowQuality?2:3);}
   setMuted(value){this.muted=!!value;try{localStorage.setItem("race-muted",this.muted?"1":"0");}catch{}this.applyMaster();}
@@ -95,7 +108,7 @@ export class AudioManager {
   getTelemetry(){return {rpm:Math.round(this.rpm),gear:this.gear,slip:this.slip,state:this.unavailable?"unavailable":!this.context?"locked":this.muted?"muted":this.active&&this.context.state==="running"?"playing":"paused"};}
   dispose(){
     this.pause();if(!this.context)return;const c=this.context;
-    this.oscillators.forEach(x=>{try{x.oscillator.stop();}catch{}x.oscillator.disconnect();x.gain.disconnect();});this.oscillators.length=0;
+    this.oscillators.concat(this.retiringOscillators).forEach(x=>{try{x.oscillator.stop();}catch{}x.oscillator.disconnect();x.gain.disconnect();});this.oscillators.length=0;this.retiringOscillators.length=0;
     if(this.nodes)Object.values(this.nodes).forEach(n=>{try{n.stop?.();}catch{}try{n.disconnect?.();}catch{}});
     this.nodes=null;this.context=null;c.close().catch(e=>console.warn("[Audio] Close failed.",e));
   }
