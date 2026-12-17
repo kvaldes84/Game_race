@@ -62,7 +62,7 @@ export class AudioManager {
     window.setTimeout(()=>{if(token===this.pauseToken&&!this.active&&this.context&&this.context.state==="running")this.context.suspend().catch(e=>console.warn("[Audio] Suspend failed.",e));},220);
   }
   stop(){this.pause();}
-  update({delta,speed,throttle,slip,onTarmac,rain}){
+  update(delta,speed,throttle,slip,onTarmac,rain){
     if(!this.active||!this.context||!this.nodes||this.context.state!=="running")return;
     const c=this.context,t=c.currentTime,dt=clamp(delta,0,.1),v=Math.abs(speed),wheelRpm=v/(2*Math.PI*.34)*60;
     let calculated=wheelRpm*gearRatios[this.gear-1]*FINAL_DRIVE;
@@ -72,8 +72,11 @@ export class AudioManager {
     const shiftDip=this.shiftTime>0?.78+.22*(1-this.shiftTime/.22):1;
     const target=clamp(Math.max(idleRpm,calculated)*shiftDip,idleRpm,redlineRpm);
     this.rpm+=(target-this.rpm)*(1-Math.exp(-dt*7.5));
-    const load=clamp(throttle,0,1),base=Math.max(22,this.rpm/60*1.8),freq=[base,base*1.51,base*2.04];
-    this.oscillators.forEach((x,i)=>x.oscillator.frequency.setTargetAtTime(freq[i],t,.045));
+    const load=clamp(throttle,0,1),base=Math.max(22,this.rpm/60*1.8);
+    for(let i=0;i<this.oscillators.length;i++){
+      const oscillator=this.oscillators[i].oscillator;
+      oscillator.frequency.setTargetAtTime(i===0?base:i===1?base*1.51:base*2.04,t,.045);
+    }
     const n=this.nodes;
     n.engineFilter.frequency.setTargetAtTime(520+load*2900,t,.07);
     n.engineGain.gain.setTargetAtTime(.035+load*.19*(this.shiftTime>0?.65:1),t,.075);
