@@ -380,6 +380,8 @@ function addKerbs(radius) {
       instances.setMatrixAt(count++,kerbDummy.matrix);
     }
     instances.count=count;
+    instances.instanceMatrix.needsUpdate=true;
+    instances.computeBoundingSphere();
     instances.castShadow=true;instances.receiveShadow=true;
     scene.add(instances);
   }
@@ -420,7 +422,8 @@ function addBarrier(radius) {
     barrierPostDummy.updateMatrix();
     posts.setMatrixAt(count++,barrierPostDummy.matrix);
   }
-  posts.count=count;posts.castShadow=true;scene.add(posts);
+  posts.count=count;posts.instanceMatrix.needsUpdate=true;posts.computeBoundingSphere();
+  posts.castShadow=true;scene.add(posts);
 }
 addBarrier(outerRadius+8);
 
@@ -467,8 +470,12 @@ for(let i=0;i<treeCount;i++){
   treeDummy.updateMatrix();
   treeCrowns[crownIndex].setMatrixAt(crownCounts[crownIndex]++,treeDummy.matrix);
 }
-treeTrunks.castShadow=true;treeTrunks.count=treeCount;scene.add(treeTrunks);
-treeCrowns.forEach((crowns,i)=>{crowns.castShadow=true;crowns.count=crownCounts[i];scene.add(crowns);});
+treeTrunks.castShadow=true;treeTrunks.count=treeCount;
+treeTrunks.instanceMatrix.needsUpdate=true;treeTrunks.computeBoundingSphere();scene.add(treeTrunks);
+treeCrowns.forEach((crowns,i)=>{
+  crowns.castShadow=true;crowns.count=crownCounts[i];
+  crowns.instanceMatrix.needsUpdate=true;crowns.computeBoundingSphere();scene.add(crowns);
+});
 
 // Low, uneven terrain mounds at the distant edge of the landscape.
 const moundMat=new THREE.MeshStandardMaterial({color:0x71866c,roughness:1});
@@ -485,6 +492,7 @@ for(let i=0;i<moundCount;i++){
   moundDummy.updateMatrix();
   moundInstances.setMatrixAt(i,moundDummy.matrix);
 }
+moundInstances.instanceMatrix.needsUpdate=true;moundInstances.computeBoundingSphere();
 moundInstances.castShadow=true;moundInstances.receiveShadow=true;scene.add(moundInstances);
 
 // ------------------------------------------------------------
