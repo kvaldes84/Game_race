@@ -822,14 +822,15 @@ const skidMaterial=new THREE.MeshBasicMaterial({
   side:THREE.DoubleSide
 });
 const skidMarks=[];
-let skidTimer=0;
-function addSkidMark(x,z){
+for(let i=0;i<320;i++){
   const mark=new THREE.Mesh(skidGeometry,skidMaterial);
-  mark.position.set(x,.025,z);
-  mark.rotation.y=car.rotation.y;
-  scene.add(mark);
-  skidMarks.push(mark);
-  if(skidMarks.length>320)scene.remove(skidMarks.shift());
+  mark.visible=false;scene.add(mark);skidMarks.push(mark);
+}
+let nextSkidMark=0,skidTimer=0;
+function addSkidMark(x,z){
+  const mark=skidMarks[nextSkidMark];
+  nextSkidMark=(nextSkidMark+1)%skidMarks.length;
+  mark.position.set(x,.025,z);mark.rotation.y=car.rotation.y;mark.visible=true;
 }
 
 
