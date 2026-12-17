@@ -160,9 +160,11 @@ try {
 const backendType=renderer.backend?.constructor?.name||"";
 const backendName=/WebGPU/i.test(backendType)?"WebGPU":/WebGL/i.test(backendType)?"WebGL fallback":"Unknown backend ("+backendType+")";
 console.info("[Renderer] Active backend:", backendName);
+let audioManager=null;
 const graphicsDevice = renderer.backend?.device;
 if (graphicsDevice?.lost) graphicsDevice.lost.then(info => {
   renderer.setAnimationLoop(null);
+  audioManager?.pause();
   console.error("[Renderer] Graphics device lost:", info);
   const lost=document.createElement("div");
   lost.style.cssText="position:fixed;inset:0;z-index:100000;display:grid;place-content:center;padding:28px;background:#080d12;color:white;font:16px/1.5 Arial;text-align:center";
@@ -996,7 +998,7 @@ function simulatePhysics(delta){
 const qualityButton=document.getElementById("qualityToggle");
 let initialAudioMuted=false,initialAudioVolume=.32;
 try{initialAudioMuted=localStorage.getItem("race-muted")==="1";const v=localStorage.getItem("race-volume");if(v!==null&&Number.isFinite(Number(v)))initialAudioVolume=THREE.MathUtils.clamp(Number(v),0,1);}catch(error){console.warn("[Audio] Saved sound preferences unavailable.",error);}
-const audioManager=new AudioManager({lowQuality,initialMuted:initialAudioMuted,initialVolume:initialAudioVolume});
+audioManager=new AudioManager({lowQuality,initialMuted:initialAudioMuted,initialVolume:initialAudioVolume});
 audioManager.setQuality(lowQuality);
 
 const ui=mountGameUI({
@@ -1038,7 +1040,7 @@ function animationFrame(){
     camera.lookAt(car.position.x,car.position.y+.65,car.position.z);
   }
   weatherManager.update(frameDelta,camera,car,speed);
-  if(gameStarted)audioManager.update({delta:frameDelta,speed,throttle:keys.gas?1:0,slip:currentSlip,onTarmac:isOnTrack(car.position),rain:weatherManager.current.rain});
+  if(gameStarted)audioManager.update(frameDelta,speed,keys.gas?1:0,currentSlip,isOnTrack(car.position),weatherManager.current.rain);
   lampMat.emissiveIntensity=.8+2.0*weatherManager.current.stars;
   try{renderPipeline.render();}catch(error){
     if(ssrEnabled){console.warn("[SSR] Shader failed; disabling SSR and retaining HDR reflections.",error);ssrEnabled=false;ssrAvailable=false;scenePass.setMRT(mrt({output:output}));renderPipeline.outputNode=buildFinalOutput(false);renderPipeline.needsUpdate=true;try{renderPipeline.render();}catch(e){console.error("[Pipeline] Fallback pipeline failed; drawing scene directly.",e);renderer.render(scene,camera);}}
