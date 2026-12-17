@@ -771,13 +771,13 @@ const tailLampWidth=THREE.MathUtils.clamp(tailSize.x*.16,.20,.30);
 const tailLampHeight=THREE.MathUtils.clamp(tailSize.y*.07,.055,.085);
 const tailLampX=tailSize.x*.34;
 const tailLampY=tailBounds.min.y+tailSize.y*.57;
-const tailLampZ=tailBounds.min.z-.012;
+const tailLampZ=tailBounds.min.z+.018;
 for(const side of [-1,1]){
   const lampGroup=new THREE.Group();
   lampGroup.position.set(tailCenter.x+side*tailLampX,tailLampY,tailLampZ);
   const housing=new THREE.Mesh(new THREE.BoxGeometry(tailLampWidth+.035,tailLampHeight+.025,.04),tailHousingMaterial);
   const lens=new THREE.Mesh(new THREE.BoxGeometry(tailLampWidth,tailLampHeight,.018),tailMaterial);
-  lens.position.z=-.022;
+  lens.position.z=-.018;
   lampGroup.add(housing,lens);
   bodyVisual.add(lampGroup);
 }
