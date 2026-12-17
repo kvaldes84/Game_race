@@ -19,7 +19,7 @@ export function mountGameUI({onStart,onWeather,onQuality,onMenu,initialWeather="
   #qualityChoice{min-height:48px;padding:0 16px;border:1px solid #ffffff55;border-radius:10px;background:#ffffff12;color:white;font-weight:700;touch-action:manipulation}
   #raceMenuHint{margin-top:16px;color:#93a6b2;font-size:11px;line-height:1.5}
   #backMenu{position:fixed;z-index:12;top:calc(env(safe-area-inset-top) + 12px);right:12px;width:42px;height:42px;border:1px solid #ffffff55;border-radius:50%;background:#07111caa;color:white;font-size:21px;display:none;touch-action:manipulation}
-  #backMenu.visible{display:block} #perfDebug{position:fixed;z-index:40;left:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);padding:7px 9px;border:1px solid #ffffff44;border-radius:7px;background:#06101dcc;color:#cfe4ef;font:11px/1.5 monospace;pointer-events:none}
+  #backMenu.visible{display:block} #perfDebug{position:fixed;z-index:40;left:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);padding:7px 9px;border:1px solid #ffffff44;border-radius:7px;background:#06101dcc;color:#cfe4ef;font:11px/1.5 monospace;white-space:pre;pointer-events:none}
   #perfDebug[hidden]{display:none}
   @media(max-width:520px){#weatherChoices{grid-template-columns:repeat(2,minmax(0,1fr))}.weatherChoice{min-height:62px}#racePanel{padding:20px}#raceSub{margin-bottom:16px}}
   @media(orientation:landscape) and (max-height:520px){#racePanel{max-width:760px;padding:14px 20px}#raceTitle{font-size:34px;margin:6px 0}#raceSub{margin:0 0 10px} .weatherChoice{min-height:52px}#raceMenuHint{margin-top:8px}}
