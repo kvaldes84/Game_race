@@ -703,6 +703,7 @@ try {
   vehicleBodyMesh=createFallbackVehicle(bodyVisual,wheels);
   bodyVisual.updateMatrixWorld(true);
   const fallbackBounds=new THREE.Box3().setFromObject(vehicleBodyMesh);
+  fallbackBounds.min.sub(car.position);fallbackBounds.max.sub(car.position);
   addVehicleLamps(bodyVisual,fallbackBounds);
 }
 
