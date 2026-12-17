@@ -92,6 +92,10 @@ const loadingPercent = document.getElementById("loadingPercent");
 const loadingStage = document.getElementById("loadingStage");
 const loadingStatus = document.getElementById("loadingStatus");
 let displayedProgress = 4;
+let completedAssetLoads = 0;
+// One HDRI, three road maps, eight ground maps plus the mask, and the car.
+// Desktop includes two displacement maps; phone quality intentionally skips them.
+const expectedAssetLoads = window.matchMedia("(pointer: coarse)").matches ? 12 : 14;
 function updateLoadingProgress(value, stage, status) {
   displayedProgress = Math.max(displayedProgress, Math.min(99, value));
   loadingFill.style.width = displayedProgress + "%";
@@ -101,9 +105,10 @@ function updateLoadingProgress(value, stage, status) {
 }
 const loadingManager = new THREE.LoadingManager();
 loadingManager.onStart = () => updateLoadingProgress(5, "LOADING ASSETS", "Loading environment, surfaces and vehicle…");
-loadingManager.onProgress = (url, loaded, total) => {
-  const percent = total > 0 ? 5 + (loaded / total) * 85 : 5;
-  updateLoadingProgress(percent, "LOADING ASSETS", `Loaded ${loaded} of ${total} files`);
+loadingManager.onProgress = (url) => {
+  completedAssetLoads = Math.min(completedAssetLoads + 1, expectedAssetLoads);
+  const percent = 5 + (completedAssetLoads / expectedAssetLoads) * 85;
+  updateLoadingProgress(percent, "LOADING ASSETS", `Loaded ${completedAssetLoads} of ${expectedAssetLoads} asset files`);
 };
 loadingManager.onError = (url) => {
   loadingStatus.textContent = "A texture could not be loaded; using available material fallbacks…";
