@@ -1,10 +1,12 @@
 // Weather presets and recycled instanced rain for Three.js r187.
 import * as THREE from "three/webgpu";
 
+export const RAIN_GRIP_MULTIPLIER = 0.85;
+
 const PRESETS = {
   sunny: { fog:0xb7c7c9, density:0.00010, sun:2.7, sunColor:0xfff0d8, sunDir:[-0.48,0.78,0.42], ambient:0.8, ambientColor:0xdcecff, groundColor:0x526044, bloom:0, stars:0, skyCover:0, env:1.0, exposure:1.0, sky:0x91b4cb, head:false, rain:0, grip:1.0, shadows:true },
   foggy: { fog:0x9eafb3, density:0.0020, sun:0.48, sunColor:0xc5d0d4, sunDir:[-0.35,0.62,0.70], ambient:0.48, ambientColor:0xc5d0d4, groundColor:0x59636a, bloom:0.12, stars:0, skyCover:1, env:0.42, exposure:1.08, sky:0x9eafb3, head:true, rain:0, grip:1.0, shadows:false },
-  rainy: { fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, sunDir:[-0.22,0.94,0.28], ambient:0.4, ambientColor:0x9ca8ae, groundColor:0x414b53, bloom:0.06, stars:0, skyCover:1, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:0.85, shadows:false },
+  rainy: { fog:0x737e84, density:0.00072, sun:0.62, sunColor:0x9ca8ae, sunDir:[-0.22,0.94,0.28], ambient:0.4, ambientColor:0x9ca8ae, groundColor:0x414b53, bloom:0.06, stars:0, skyCover:1, env:0.5, exposure:0.88, sky:0x626e76, head:true, rain:1, grip:RAIN_GRIP_MULTIPLIER, shadows:false },
   night: { fog:0x07101e, density:0.00022, sun:0.10, sunColor:0x9cb9ed, sunDir:[-0.3,0.9,0.2], ambient:0.12, ambientColor:0x7894cf, groundColor:0x111a35, bloom:0.22, stars:1, skyCover:1, env:0.12, exposure:1.35, sky:0x030817, head:true, rain:0, grip:1.0, shadows:false }
 };
 
