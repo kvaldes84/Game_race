@@ -266,7 +266,7 @@ const groundMaterial = await buildBlendedGroundMaterial(
   }
 );
 const highQualityGroundDisplacement=groundMaterial.positionNode;
-const groundGeometry = new THREE.PlaneGeometry(
+let groundGeometry = new THREE.PlaneGeometry(
   trackWidth + 900,
   trackLength + 900,
   groundSegments,
@@ -1038,6 +1038,12 @@ function setLowQuality(enabled) {
   gtaoPass.resolutionScale = lowQuality ? 0.5 : 1;
   gtaoPass.samples.value = lowQuality ? 4 : 8;
   if(highQualityGroundDisplacement){groundMaterial.positionNode=lowQuality?null:highQualityGroundDisplacement;groundMaterial.needsUpdate=true;}
+  const targetGroundSegments=lowQuality?1:256;
+  if(groundGeometry.parameters.widthSegments!==targetGroundSegments){
+    const nextGroundGeometry=new THREE.PlaneGeometry(trackWidth+900,trackLength+900,targetGroundSegments,targetGroundSegments);
+    nextGroundGeometry.setAttribute("uv1",nextGroundGeometry.attributes.uv);
+    ground.geometry.dispose();ground.geometry=nextGroundGeometry;groundGeometry=nextGroundGeometry;
+  }
   bloomPass.setResolutionScale(lowQuality?0.5:1);
   weatherManager.setQuality(lowQuality);
   if(qualityButton)qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
