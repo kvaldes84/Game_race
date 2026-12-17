@@ -537,6 +537,19 @@ if (sourceMeshes.length !== 1) {
 }
 
 const sourceMesh = sourceMeshes[0];
+const makeGlossyBodyMaterial = material => {
+  const adjust = source => {
+    if(!source?.clone)return source;
+    const clone=source.clone();
+    if("roughness" in clone)clone.roughness=Math.min(clone.roughness??0.38,0.32);
+    if("metalness" in clone)clone.metalness=Math.max(clone.metalness??0,0.18);
+    if("clearcoat" in clone){clone.clearcoat=0.42;clone.clearcoatRoughness=0.22;}
+    clone.needsUpdate=true;
+    return clone;
+  };
+  return Array.isArray(material)?material.map(adjust):adjust(material);
+};
+const bodyPaintMaterial=makeGlossyBodyMaterial(sourceMesh.material);
 const sourceGeometry = sourceMesh.geometry.clone();
 sourceGeometry.applyMatrix4(sourceMesh.matrixWorld);
 
@@ -626,7 +639,7 @@ if (wheelIslands.length !== 4) {
       wheels.push(rig);
       console.info("[Vehicle] Wheel island identified",{front:center.z>0,center:center.toArray(),size:item.size.toArray(),measuredRadius:rig.radius});
     } else {
-      const bodyMesh = new THREE.Mesh(geometry, sourceMesh.material);
+      const bodyMesh = new THREE.Mesh(geometry, bodyPaintMaterial);
       bodyMesh.castShadow = true;
       bodyMesh.receiveShadow = true;
       bodyVisual.add(bodyMesh);
