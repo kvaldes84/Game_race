@@ -857,13 +857,25 @@ const sceneColor = scenePass.getTextureNode("output");
 const vignette = screenUV.distance(vec2(0.5)).mul(0.13).oneMinus();
 renderPipeline.outputNode = sceneColor.mul(vignette);
 
-let firstFrameRendered = false;
-renderer.setAnimationLoop(()=>{
-  timer.update();
-  const delta=Math.min(timer.getDelta(),.05);
+let firstFrameRendered=false;
+let gameStarted=false;
+const FIXED_STEP=1/60,MAX_FRAME_DELTA=.10,MAX_STEPS=5;
+let accumulator=0,menuOrbit=0,fpsFrames=0,fpsElapsed=0,displayedFps=0;
+const previousCarPosition=car.position.clone();
+let previousCarYaw=car.rotation.y;
+const simulatedCarPosition=car.position.clone();
+const renderCarPosition=car.position.clone();
+let simulatedCarYaw=car.rotation.y;
+const forwardVector=new THREE.Vector3();
+const leftRear=new THREE.Vector3(),rightRear=new THREE.Vector3();
+const cameraWorldOffset=new THREE.Vector3();
+const cameraUpAxis=new THREE.Vector3(0,1,0);
+const speedReadout=document.getElementById("speed");
+
+function simulatePhysics(delta){
   const speedBeforeFrame = speed;
   const onTrack=isOnTrack(car.position);
-  const traction=onTrack?1:grassSpeedFactor;
+  const traction=(onTrack?1:grassSpeedFactor)*weatherManager.grip;
   if(keys.gas)speed+=acceleration*traction*delta;
   if(keys.brake){
     if(speed>0)speed=Math.max(0,speed-braking*delta);
@@ -886,7 +898,7 @@ renderer.setAnimationLoop(()=>{
   let yawRate=requestedYawRate;
   const lateralDemand=Math.abs(speed*requestedYawRate);
   const slipIntensity=THREE.MathUtils.clamp((lateralDemand-16)/18,0,1);
-  const safeYawRate=maxLateralAcceleration/Math.max(Math.abs(speed),.1);
+  const safeYawRate=maxLateralAcceleration*weatherManager.grip/Math.max(Math.abs(speed),.1);
   yawRate=THREE.MathUtils.clamp(yawRate,-safeYawRate,safeYawRate);
   car.rotation.y+=yawRate*delta;
 
@@ -898,27 +910,10 @@ renderer.setAnimationLoop(()=>{
   bodyVisual.rotation.x = THREE.MathUtils.damp(bodyVisual.rotation.x, targetPitch, 7, delta);
   bodyVisual.rotation.z = THREE.MathUtils.damp(bodyVisual.rotation.z, targetRoll, 7, delta);
 
-  const forward=new THREE.Vector3(0,0,1).applyQuaternion(car.quaternion);
-  car.position.addScaledVector(forward,speed*delta);
-  for (const wheel of wheels) {
-    wheel.pivot.rotation.x += speed * delta / 0.43;
-    if (wheel.front) wheel.pivot.rotation.y = steering * maxSteerAngle * 0.72;
-  }
-
-  // Keep the sun and its shadow camera centred around the moving car.
-  sunlight.position.set(car.position.x - 150, car.position.y + 240, car.position.z + 110);
-  sunlight.target.position.copy(car.position);
-  sunlight.target.updateMatrixWorld();
-  sunlight.shadow.camera.updateProjectionMatrix();
-
-  const desiredCameraPosition=cameraOffset.clone().applyQuaternion(car.quaternion).add(car.position);
-  // Keep the camera at the specified physical offset even at maximum speed.
-  // Position smoothing would create a speed-dependent trailing gap.
-  camera.position.copy(desiredCameraPosition);
-  cameraTarget.copy(car.position);cameraTarget.y+=0.9;
-  camera.lookAt(cameraTarget);
-
-  document.getElementById("speed").textContent=Math.round(Math.abs(speed)*3.6);
+  forwardVector.set(0,0,1).applyQuaternion(car.quaternion);
+  car.position.addScaledVector(forwardVector,speed*delta);
+  updateWheelRigs(wheels,speed,delta,steering,keys.brake,slipIntensity,maxSteerAngle);
+  tailMaterial.emissiveIntensity=keys.brake?3.2:0.18;
 
   // Emit effects only when cornering demand exceeds the grip threshold.
   if(slipIntensity>.62 && Math.abs(speed)>18){
@@ -926,8 +921,8 @@ renderer.setAnimationLoop(()=>{
     skidTimer+=delta;
     const smokeInterval=lowQuality?.36:.24;
     const markInterval=lowQuality?.28:.18;
-    const leftRear=car.localToWorld(new THREE.Vector3(-.88,.28,-1.22));
-    const rightRear=car.localToWorld(new THREE.Vector3(.88,.28,-1.22));
+    leftRear.set(-.88,.28,-1.22);car.localToWorld(leftRear);
+    rightRear.set(.88,.28,-1.22);car.localToWorld(rightRear);
     if(smokeTimer>=smokeInterval){
       emitTyreSmoke(leftRear,-1);
       emitTyreSmoke(rightRear,1);
@@ -965,6 +960,60 @@ renderer.setAnimationLoop(()=>{
   }
 });
 
+
+}
+
+const ui=mountGameUI({
+  initialWeather:savedWeather,
+  initialLow:(()=>{try{const q=localStorage.getItem("race-quality");return q==="low"||(q===null&&lowQuality);}catch{return lowQuality;}})(),
+  onStart(){gameStarted=true;accumulator=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
+  onWeather(name){weatherManager.applyWeather(name,{transition:1.8});},
+  onQuality(enabled){setLowQuality(enabled);},
+  onMenu(){gameStarted=false;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);}
+});
+
+function animationFrame(){
+  timer.update();
+  const frameDelta=Math.min(timer.getDelta(),MAX_FRAME_DELTA);
+  if(document.hidden){accumulator=0;return;}
+  if(gameStarted){
+    accumulator=Math.min(accumulator+frameDelta,FIXED_STEP*MAX_STEPS);
+    let steps=0;
+    while(accumulator>=FIXED_STEP&&steps<MAX_STEPS){
+      previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;
+      simulatePhysics(FIXED_STEP);
+      accumulator-=FIXED_STEP;steps++;
+    }
+    const alpha=accumulator/FIXED_STEP;
+    simulatedCarPosition.copy(car.position);simulatedCarYaw=car.rotation.y;
+    renderCarPosition.lerpVectors(previousCarPosition,simulatedCarPosition,alpha);
+    const yawDelta=Math.atan2(Math.sin(simulatedCarYaw-previousCarYaw),Math.cos(simulatedCarYaw-previousCarYaw));
+    const renderYaw=previousCarYaw+yawDelta*alpha;
+    car.position.copy(renderCarPosition);car.rotation.y=renderYaw;
+    cameraWorldOffset.set(0,2.5,-4.5).applyAxisAngle(cameraUpAxis,renderYaw);
+    camera.position.copy(renderCarPosition).add(cameraWorldOffset);
+    cameraTarget.copy(renderCarPosition);cameraTarget.y+=.9;camera.lookAt(cameraTarget);
+    speedReadout.textContent=Math.round(Math.abs(speed)*3.6);
+  }else{
+    accumulator=0;menuOrbit+=frameDelta*.12;
+    camera.position.set(car.position.x+Math.sin(menuOrbit)*9,car.position.y+3.1,car.position.z+Math.cos(menuOrbit)*9);
+    camera.lookAt(car.position.x,car.position.y+.65,car.position.z);
+  }
+  weatherManager.update(frameDelta,camera,car,speed);
+  renderPipeline.render();
+  if(gameStarted){car.position.copy(simulatedCarPosition);car.rotation.y=simulatedCarYaw;}
+  if(!firstFrameRendered){firstFrameRendered=true;finishLoadingScreen();}
+  fpsFrames++;fpsElapsed+=frameDelta;
+  if(fpsElapsed>=.5){
+    displayedFps=Math.round(fpsFrames/fpsElapsed);fpsFrames=0;fpsElapsed=0;
+    ui.setDebug("FPS: "+displayedFps+"\nWeather: "+weatherManager.name.toUpperCase()+"\nBackend: "+backendName+"\nQuality: "+(lowQuality?"LOW":"HIGH"));
+  }
+}
+renderer.setAnimationLoop(animationFrame);
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){accumulator=0;renderer.setAnimationLoop(null);}
+  else{timer.reset();renderer.setAnimationLoop(animationFrame);}
+});
 // Phone-friendly mode lowers render resolution, shadow-map cost and texture filtering.
 const qualityButton = document.getElementById("qualityToggle");
 function setLowQuality(enabled) {
