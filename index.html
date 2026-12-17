@@ -1186,7 +1186,7 @@ function animationFrame(){
     cameraWorldOffset.set(0,2.5,-4.5).applyAxisAngle(cameraUpAxis,renderYaw);
     camera.position.copy(renderCarPosition).add(cameraWorldOffset);
     cameraTarget.copy(renderCarPosition);cameraTarget.y+=.9;camera.lookAt(cameraTarget);
-    speedReadout.textContent=Math.round(Math.abs(speed)*3.6);
+    speedReadout.textContent=Math.round(Math.hypot(speed,lateralVelocity)*3.6);
   }else{
     accumulator=0;menuOrbit+=frameDelta*.12;
     camera.position.set(car.position.x+Math.sin(menuOrbit)*9,car.position.y+3.1,car.position.z+Math.cos(menuOrbit)*9);
