@@ -85,15 +85,15 @@ export class AudioManager {
     const shiftDip=this.shiftTime>0?.78+.22*(1-this.shiftTime/.22):1;
     const target=clamp(Math.max(idleRpm,calculated)*shiftDip,idleRpm,redlineRpm);
     this.rpm+=(target-this.rpm)*(1-Math.exp(-dt*7.5));
-    const load=clamp(throttle,0,1),base=Math.max(22,this.rpm/60*1.8);
+    const load=clamp(throttle,0,1),shiftLoad=this.shiftTime>0?.52:1,effectiveLoad=load*shiftLoad,base=Math.max(22,this.rpm/60*1.8);
     for(let i=0;i<this.oscillators.length;i++){
       const oscillator=this.oscillators[i].oscillator;
       oscillator.frequency.setTargetAtTime(i===0?base:i===1?base*1.51:base*2.04,t,.045);
     }
     const n=this.nodes;
-    n.engineFilter.frequency.setTargetAtTime(520+load*2900,t,.07);
-    n.engineGain.gain.setTargetAtTime(.035+load*.19*(this.shiftTime>0?.65:1),t,.075);
-    n.intakeFilter.frequency.setTargetAtTime(900+load*2600,t,.09);n.intakeGain.gain.setTargetAtTime(.012+load*.045,t,.09);
+    n.engineFilter.frequency.setTargetAtTime(520+effectiveLoad*2900,t,.07);
+    n.engineGain.gain.setTargetAtTime(.035+effectiveLoad*.19,t,.075);
+    n.intakeFilter.frequency.setTargetAtTime(900+effectiveLoad*2600,t,.09);n.intakeGain.gain.setTargetAtTime(.012+effectiveLoad*.045,t,.09);
     const s=clamp(slip,0,1);this.slip=s;
     if(!this.tyreActive&&s>=TYRE_ON)this.tyreActive=true;else if(this.tyreActive&&s<=TYRE_OFF)this.tyreActive=false;
     const tyre=this.tyreActive?Math.pow(clamp((s-TYRE_OFF)/.72,0,1),1.25):0,surface=onTarmac?1:.34;
