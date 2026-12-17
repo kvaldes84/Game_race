@@ -14,8 +14,8 @@ export class AudioManager {
   start() {
     try {
       if(!this.context){const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error("Web Audio is unsupported.");this.context=new C();this.createGraph();}
-      this.active=true;this.pauseToken++;this.resume();this.applyMaster();return true;
-    } catch(error){this.unavailable=true;console.warn("[Audio] Could not start procedural audio; continuing silently.",error);return false;}
+      this.active=true;this.unavailable=false;this.pauseToken++;this.resume();this.applyMaster();return true;
+    } catch(error){this.unavailable=true;this.active=false;const failedContext=this.context;this.context=null;this.nodes=null;this.oscillators.length=0;this.retiringOscillators.length=0;if(failedContext&&failedContext.state!=="closed")failedContext.close().catch(()=>{});console.warn("[Audio] Could not start procedural audio; continuing silently.",error);return false;}
   }
   createGraph() {
     const c=this.context,buffer=c.createBuffer(1,c.sampleRate*2,c.sampleRate),data=buffer.getChannelData(0);
