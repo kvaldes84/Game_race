@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Three.js WebGPU Racing Game</title>
-// Error check on webpage
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23343b40'/%3E%3Cpath d='M5 22h22l-3-9H8z' fill='%23d52b2b'/%3E%3C/svg%3E">
+<!-- Error check on webpage -->
 <script>
 window.addEventListener('error', function (e) {
   var box = document.getElementById('err-box');
@@ -17,7 +18,7 @@ window.addEventListener('error', function (e) {
   box.textContent += e.message + ' (line ' + e.lineno + ')\n';
 });
 </script>
-// Compatibility workaround for browsers without VideoFrame.
+<!-- Compatibility workaround for browsers without VideoFrame. -->
 <script>
   if (typeof globalThis.VideoFrame === "undefined") {
     globalThis.VideoFrame = class VideoFrame {};
@@ -102,44 +103,55 @@ scene.add(sunlight.target);
 
 // HDRI provides both the visible sky and image-based reflections on car paint,
 // glass, metal and other physically based materials.
-const hdrTexture = await new HDRLoader().loadAsync("assets/soliltude_2k.hdr");
-hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
-scene.background = hdrTexture;
-scene.environment = hdrTexture;
+let hdrTexture = null;
+try {
+  hdrTexture = await new HDRLoader().loadAsync("assets/soliltude_2k.hdr");
+  hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
+  scene.background = hdrTexture;
+  scene.environment = hdrTexture;
+} catch (error) {
+  console.warn("Optional HDRI missing or failed to load (assets/soliltude_2k.hdr). Using fallback sky lighting.", error);
+  scene.background = new THREE.Color(0x9eb6c4);
+}
 
 // ------------------------------------------------------------
 // CC0 PBR TEXTURES - downloaded locally into /assets
 // ------------------------------------------------------------
 const textureLoader = new THREE.TextureLoader();
 
-async function loadPBRSet(assetName) {
-  const [color, normal, roughness, ao] = await Promise.all([
-    textureLoader.loadAsync(`assets/${assetName}_diff_2k.jpg`),
-    textureLoader.loadAsync(`assets/${assetName}_nor_gl_2k.jpg`),
-    textureLoader.loadAsync(`assets/${assetName}_rough_2k.jpg`),
-    textureLoader.loadAsync(`assets/${assetName}_ao_2k.jpg`)
-  ]);
-
-  color.colorSpace = THREE.SRGBColorSpace;
-  for (const map of [color, normal, roughness, ao]) {
-    map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.anisotropy = 8;
+async function loadPBRSet(assetName, fallbackColor) {
+  const paths = [
+    `assets/${assetName}_diff_2k.jpg`,
+    `assets/${assetName}_nor_gl_2k.jpg`,
+    `assets/${assetName}_rough_2k.jpg`,
+    `assets/${assetName}_ao_2k.jpg`
+  ];
+  try {
+    const [color, normal, roughness, ao] = await Promise.all(paths.map(path => textureLoader.loadAsync(path)));
+    color.colorSpace = THREE.SRGBColorSpace;
+    for (const map of [color, normal, roughness, ao]) {
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.anisotropy = 8;
+    }
+    normal.colorSpace = THREE.NoColorSpace;
+    roughness.colorSpace = THREE.NoColorSpace;
+    ao.colorSpace = THREE.NoColorSpace;
+    return { color, normal, roughness, ao };
+  } catch (error) {
+    console.warn(`Optional PBR textures missing for ${assetName}; using a plain material fallback.`, error);
+    return { color: null, normal: null, roughness: null, ao: null, fallbackColor };
   }
-  normal.colorSpace = THREE.NoColorSpace;
-  roughness.colorSpace = THREE.NoColorSpace;
-  ao.colorSpace = THREE.NoColorSpace;
-
-  return { color, normal, roughness, ao };
 }
 
 function repeatPBR(maps, x, y) {
   for (const map of Object.values(maps)) map.repeat.set(x, y);
 }
 
-const asphaltMaps = await loadPBRSet("asphalt_track");
-const grassMaps = await loadPBRSet("leafy_grass");
+const asphaltMaps = await loadPBRSet("asphalt_track", 0x343638);
+const grassMaps = await loadPBRSet("leafy_grass", 0x47713b);
 
 const asphaltMat = new THREE.MeshStandardMaterial({
+  color: asphaltMaps.fallbackColor ?? 0xffffff,
   map: asphaltMaps.color,
   normalMap: asphaltMaps.normal,
   roughnessMap: asphaltMaps.roughness,
@@ -150,6 +162,7 @@ const asphaltMat = new THREE.MeshStandardMaterial({
 });
 
 const grassMat = new THREE.MeshStandardMaterial({
+  color: grassMaps.fallbackColor ?? 0xffffff,
   map: grassMaps.color,
   normalMap: grassMaps.normal,
   roughnessMap: grassMaps.roughness,
@@ -176,7 +189,7 @@ const trackLength=straightLength+2*outerRadius; // Z extent
 const trackWidth=2*outerRadius;                  // X extent
 
 // The grass material is tiled at roughly two metres per texture repeat.
-repeatPBR(grassMaps, (trackWidth + 900) / 2, (trackLength + 900) / 2);
+if (grassMaps.color) repeatPBR(grassMaps, (trackWidth + 900) / 2, (trackLength + 900) / 2);
 const groundGeometry = new THREE.PlaneGeometry(trackWidth+900,trackLength+900,1,1);
 groundGeometry.setAttribute("uv1", groundGeometry.attributes.uv);
 const ground = new THREE.Mesh(groundGeometry, grassMat);
@@ -205,7 +218,7 @@ outerShape.holes.push(innerHole);
 const roadGeometry = new THREE.ShapeGeometry(outerShape,192);
 // ShapeGeometry UVs are in the shape's local metre coordinates. A 0.5
 // repeat multiplier gives this two-metre PBR tile a useful real-world scale.
-repeatPBR(asphaltMaps, 0.5, 0.5);
+if (asphaltMaps.color) repeatPBR(asphaltMaps, 0.5, 0.5);
 roadGeometry.setAttribute("uv1", roadGeometry.attributes.uv);
 const road=new THREE.Mesh(roadGeometry,asphaltMat);
 road.rotation.x=-Math.PI/2;
@@ -419,7 +432,13 @@ function splitIntoConnectedIslands(sourceGeometry) {
 }
 
 const gltfLoader = new GLTFLoader();
-const carGLTF = await gltfLoader.loadAsync("assets/car.glb");
+let carGLTF = null;
+try {
+  carGLTF = await gltfLoader.loadAsync("assets/car.glb");
+} catch (error) {
+  console.warn("Car model missing or failed to load (assets/car.glb). Using a procedural fallback car.", error);
+}
+if (carGLTF) {
 const importedRoot = carGLTF.scene;
 importedRoot.updateMatrixWorld(true);
 
@@ -527,6 +546,30 @@ if (wheelIslands.length !== 4) {
       bodyMesh.castShadow = true;
       bodyMesh.receiveShadow = true;
       bodyVisual.add(bodyMesh);
+    }
+  }
+}
+} else {
+  // Simple self-contained fallback so the game remains playable before car.glb is uploaded.
+  const paint = new THREE.MeshStandardMaterial({color:0xb51f24,metalness:0.55,roughness:0.3});
+  const glass = new THREE.MeshStandardMaterial({color:0x182a35,metalness:0.25,roughness:0.18});
+  const rubber = new THREE.MeshStandardMaterial({color:0x111214,roughness:0.95});
+  const rim = new THREE.MeshStandardMaterial({color:0xaeb5b8,metalness:0.85,roughness:0.25});
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.85,0.55,4.2),paint);
+  chassis.position.y=0.68; chassis.castShadow=true; bodyVisual.add(chassis);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.45,0.72,1.95),glass);
+  cabin.position.set(0,1.25,-0.18); cabin.castShadow=true; bodyVisual.add(cabin);
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.72,0.12,1.0),paint);
+  hood.position.set(0,0.99,1.35); bodyVisual.add(hood);
+  for (const x of [-0.98,0.98]) {
+    for (const z of [-1.35,1.35]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x,0.43,z); bodyVisual.add(pivot);
+      const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.39,0.39,0.24,32),rubber);
+      tire.rotation.z=Math.PI/2; tire.castShadow=true; pivot.add(tire);
+      const wheelRim = new THREE.Mesh(new THREE.CylinderGeometry(0.24,0.24,0.255,24),rim);
+      wheelRim.rotation.z=Math.PI/2; pivot.add(wheelRim);
+      wheels.push({pivot,front:z>0});
     }
   }
 }
@@ -831,7 +874,7 @@ function setLowQuality(enabled) {
   bloomPass.setResolutionScale(lowQuality ? 0.5 : 1);
   for (const maps of [asphaltMaps, grassMaps]) {
     for (const map of Object.values(maps)) {
-      map.anisotropy = lowQuality ? 2 : 8;
+      if (map && map.isTexture) map.anisotropy = lowQuality ? 2 : 8;
     }
   }
   qualityButton.textContent = `Low quality: ${lowQuality ? "ON" : "OFF"}`;
