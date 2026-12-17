@@ -27,7 +27,7 @@ export class WeatherManager {
     const rainGeometry=new THREE.CylinderGeometry(0.006,0.006,0.42,4);
     const rainMaterial=new THREE.MeshBasicMaterial({color:0xb9d7e8,transparent:true,opacity:0.36,depthWrite:false});
     this.rain=new THREE.InstancedMesh(rainGeometry,rainMaterial,this.rainCount);
-    this.rain.frustumCulled=false; this.rain.count=0; this.scene.add(this.rain);
+    this.rain.frustumCulled=false; this.rain.count=0; this.rainMaterial=rainMaterial; this.scene.add(this.rain);
     this.rainOffsets=Array.from({length:this.rainCount},()=>({
       x:(Math.random()-.5)*90, y:Math.random()*55+8, z:(Math.random()-.5)*90
     }));
@@ -53,7 +53,7 @@ export class WeatherManager {
   update(delta,camera,car,speed=0) {
     this.elapsed=Math.min(this.duration,this.elapsed+delta);
     const t=THREE.MathUtils.smoothstep(this.elapsed/this.duration,0,1);
-    for(const k of ["density","sun","ambient","env","exposure","grip","bloom"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
+    for(const k of ["density","sun","ambient","env","exposure","grip","bloom","rain"]) this.current[k]=THREE.MathUtils.lerp(this.from[k],this.target[k],t);
     this.fog.color.copy(this.fogFrom).lerp(this.fogTo,t);this.fog.density=this.current.density;
     this.skyColor.copy(this.skyFrom).lerp(this.skyTo,t);
     this.sunlight.intensity=this.current.sun;this.sunlight.color.copy(this.sunFrom).lerp(this.sunTo,t);this.sunDirection.copy(this.sunDirectionFrom).lerp(this.sunDirectionTarget,t).normalize();
@@ -62,10 +62,12 @@ export class WeatherManager {
     this.grip=this.current.grip;
     this.sunlight.position.copy(car.position).addScaledVector(this.sunDirection,250);
     this.sunlight.target.position.copy(car.position);this.sunlight.target.updateMatrixWorld();
-    for(const light of this.headlights) light.visible=!!this.target.head;
+    const headBlend=THREE.MathUtils.lerp(this.from.head?1:0,this.target.head?1:0,t);
+    for(const light of this.headlights){light.intensity=1100*headBlend;light.visible=headBlend>0.01;}
     const shadowState=!!this.target.shadows;
     if(this.sunlight.castShadow!==shadowState){this.sunlight.castShadow=shadowState;this.sunlight.shadow.needsUpdate=true;}
-    if(this.target.rain>0){
+    this.rainMaterial.opacity=.36*this.current.rain;
+    if(this.current.rain>0.01){
       this.rain.count=this.lowQuality()?1500:4000;this.rain.visible=true;
       for(let i=0;i<this.rain.count;i++){
         const o=this.rainOffsets[i];o.y-=delta*(34+Math.min(Math.abs(speed)*.24,20));
@@ -76,6 +78,6 @@ export class WeatherManager {
       }
       this.rain.instanceMatrix.needsUpdate=true;
     } else this.rain.visible=false;
-    if(this.roadMaterial){this.roadMaterial.roughness=this.target.rain>0?.42:.88;this.roadMaterial.metalness=this.target.rain>0?.12:0;}
+    if(this.roadMaterial){this.roadMaterial.roughness=THREE.MathUtils.lerp(.88,.42,this.current.rain);this.roadMaterial.metalness=THREE.MathUtils.lerp(0,.12,this.current.rain);}
   }
 }
