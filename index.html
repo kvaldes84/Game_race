@@ -102,7 +102,7 @@ scene.add(sunlight.target);
 
 // HDRI provides both the visible sky and image-based reflections on car paint,
 // glass, metal and other physically based materials.
-const hdrTexture = await new HDRLoader().loadAsync("assets/solitude_2k.hdr");
+const hdrTexture = await new HDRLoader().loadAsync("assets/soliltude_2k.hdr");
 hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
 scene.background = hdrTexture;
 scene.environment = hdrTexture;
