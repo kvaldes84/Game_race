@@ -38,7 +38,7 @@ window.addEventListener('error', function (e) {
 *{box-sizing:border-box}
 body{margin:0;overflow:hidden;background:#9eb6c4;font-family:Arial,sans-serif;touch-action:none;overscroll-behavior:none} canvas{touch-action:none} button{-webkit-tap-highlight-color:transparent}
 canvas{display:block}
-#hud{position:fixed;top:15px;left:15px;z-index:5;color:#fff;background:rgba(8,15,20,.72);padding:12px 16px;border:1px solid rgba(255,255,255,.2);border-radius:8px;font-size:14px;line-height:1.6;pointer-events:none;text-shadow:0 1px 2px #000}
+#hud{position:fixed;top:calc(env(safe-area-inset-top) + 15px);left:calc(env(safe-area-inset-left) + 15px);z-index:5;color:#fff;background:rgba(8,15,20,.72);padding:12px 16px;border:1px solid rgba(255,255,255,.2);border-radius:8px;font-size:14px;line-height:1.6;pointer-events:none;text-shadow:0 1px 2px #000}
 #qualityToggle{pointer-events:auto;margin-top:7px;padding:6px 9px;border:1px solid rgba(255,255,255,.55);border-radius:5px;background:rgba(255,255,255,.12);color:#fff;font-size:12px;cursor:pointer}
 #loadingScreen{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#182630 0%,#080d12 72%);color:#fff;transition:opacity .45s ease,visibility .45s ease}
 #loadingScreen.done{opacity:0;visibility:hidden;pointer-events:none}
@@ -50,7 +50,7 @@ canvas{display:block}
 #loadingFill{height:100%;width:4%;border-radius:20px;background:linear-gradient(90deg,#b71924,#ff5548 65%,#ffd28a);box-shadow:0 0 14px rgba(255,65,55,.65);transition:width .18s ease}
 .loadingMeta{display:flex;justify-content:space-between;gap:12px;font:11px/1.5 monospace;color:#d3dce1}
 #loadingStatus{margin-top:14px;min-height:18px;font-size:12px;color:#a9bac4}
-#touchControls{display:none;position:fixed;bottom:25px;left:0;right:0;z-index:10;justify-content:space-between;padding:0 22px;pointer-events:none}
+#touchControls{display:none;position:fixed;bottom:calc(env(safe-area-inset-bottom) + 25px);left:0;right:0;z-index:10;justify-content:space-between;padding:0 22px;pointer-events:none}
 .controlGroup{display:flex;gap:12px;align-items:end}
 .control{width:65px;height:65px;border:2px solid rgba(255,255,255,.7);border-radius:16px;background:rgba(20,20,20,.65);color:white;font-size:24px;font-weight:bold;pointer-events:auto;touch-action:none;user-select:none}
 .control:active{background:rgba(255,255,255,.45)}
@@ -1003,8 +1003,8 @@ function animationFrame(){
   if(!firstFrameRendered){firstFrameRendered=true;finishLoadingScreen();}
   fpsFrames++;fpsElapsed+=frameDelta;
   if(fpsElapsed>=.5){
-    displayedFps=Math.round(fpsFrames/fpsElapsed);fpsFrames=0;fpsElapsed=0;
-    ui.setDebug("FPS: "+displayedFps+"\nWeather: "+weatherManager.name.toUpperCase()+"\nBackend: "+backendName+"\nQuality: "+(lowQuality?"LOW":"HIGH"));
+    displayedFps=Math.round(fpsFrames/fpsElapsed);const frameMs=(1000*fpsElapsed/fpsFrames).toFixed(1);fpsFrames=0;fpsElapsed=0;
+    ui.setDebug("FPS: "+displayedFps+"  Frame: "+frameMs+" ms\nWeather: "+weatherManager.name.toUpperCase()+"\nBackend: "+backendName+"\nQuality: "+(lowQuality?"LOW":"HIGH"));
   }
 }
 renderer.setAnimationLoop(animationFrame);
@@ -1014,7 +1014,8 @@ document.addEventListener("visibilitychange",()=>{
 });
 // Phone-friendly mode lowers render resolution, shadow-map cost and texture filtering.
 function setLowQuality(enabled) {
-  lowQuality = enabled;
+  lowQuality = !!enabled;
+  try{localStorage.setItem("race-quality",lowQuality?"low":"high");}catch(error){console.warn("[UI] Could not save quality preference.",error);}
   renderer.setPixelRatio(lowQuality ? 1.25 : Math.min(window.devicePixelRatio, 2));
   sunlight.shadow.mapSize.set(lowQuality ? 1024 : 2048, lowQuality ? 1024 : 2048);
   sunlight.shadow.radius = lowQuality ? 2 : 4;
