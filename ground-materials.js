@@ -24,7 +24,7 @@ async function tryLoad(url, { srgb = false, manager = null } = {}) {
     t.anisotropy = 4;
     return t;
   } catch (e) {
-    console.warn('Optional map not loaded:', url);
+    console.warn('Optional PBR map not loaded; continuing with material fallback:', url, e);
     return null;
   }
 }
