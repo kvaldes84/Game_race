@@ -499,11 +499,47 @@ moundInstances.castShadow=true;moundInstances.receiveShadow=true;scene.add(mound
 // ------------------------------------------------------------
 // SELECTABLE GLB VEHICLES
 // ------------------------------------------------------------
+const VEHICLE_PROFILES = {
+  bmw: {
+    mass:1960, wheelRadius:.35, gears:[5.000,3.200,2.143,1.720,1.313,1.000,.823,.640], finalDrive:3.15,
+    idleRpm:700, redlineRpm:7000, shiftTime:.13,
+    torque:[[700,450],[1800,750],[5800,750],[6500,700],[7000,580]],
+    cd:.33, frontalArea:2.3, tireMu:1.12, launchG:.98, brakeDecel:11.8, maxSpeed:84.7,
+    drive:"AWD", frontDriveShare:.40
+  },
+  gt40: {
+    mass:1075, wheelRadius:.31, gears:[2.23,1.53,1.21,1.00,.81], finalDrive:3.44,
+    idleRpm:900, redlineRpm:7000, shiftTime:.30,
+    torque:[[900,300],[2500,420],[5000,536],[6000,504],[7000,430]],
+    cd:.40, frontalArea:1.6, tireMu:1.00, launchG:.78, brakeDecel:8.35, maxSpeed:89.0,
+    drive:"RWD", frontDriveShare:0
+  },
+  supra: {
+    mass:1510, wheelRadius:.32, gears:[3.827,2.360,1.685,1.312,1.000,.793], finalDrive:3.266,
+    idleRpm:750, redlineRpm:7000, shiftTime:.25,
+    torque:[[750,240],[2000,310],[3600,435],[4500,435],[6000,400],[7000,330]],
+    cd:.32, frontalArea:1.95, tireMu:1.00, launchG:.72, brakeDecel:9.7, maxSpeed:69.4,
+    drive:"RWD", frontDriveShare:0
+  }
+};
 const CAR_MODELS = {
   bmw: { label: "2020 BMW M8", file: "assets/2020_bmw_m8.glb" },
-  gt40: { label: "Ford GT40", file: "assets/ford_gt40.glb" },
+  gt40: { label: "1968 Ford GT40 Mk I (Gulf)", file: "assets/ford_gt40.glb" },
   supra: { label: "Toyota Supra MK4 A80", file: "assets/toyota_supra_mk4_a80.glb" }
 };
+let vehicleProfile=VEHICLE_PROFILES[selectedCar];
+let currentGear=1, engineRpm=vehicleProfile.idleRpm, gearShiftTimer=0;
+function torqueAtRpm(profile,rpm){
+  const curve=profile.torque;
+  if(rpm<=curve[0][0])return curve[0][1];
+  for(let i=1;i<curve.length;i++){
+    if(rpm<=curve[i][0]){
+      const t=(rpm-curve[i-1][0])/(curve[i][0]-curve[i-1][0]);
+      return THREE.MathUtils.lerp(curve[i-1][1],curve[i][1],t);
+    }
+  }
+  return curve[curve.length-1][1];
+}
 let selectedCar = "bmw";
 try {
   const savedCar = localStorage.getItem("race-car");
@@ -521,15 +557,11 @@ const wheels = [];
 const headlights = [];
 let vehicleBodyMesh = null;
 const gltfLoader = new GLTFLoader(loadingManager);
-const tailHousingMaterial = new THREE.MeshStandardMaterial({color:0x160b0d,metalness:.18,roughness:.34});
-const tailMaterial = new THREE.MeshStandardMaterial({color:0x7d1017,emissive:0xff1018,emissiveIntensity:.18,roughness:.28});
-
 function disposeVehicleTree(root) {
   root.traverse(object => {
     if (object.geometry) object.geometry.dispose();
     const materials = Array.isArray(object.material) ? object.material : (object.material ? [object.material] : []);
     for (const material of materials) {
-      if(material===tailMaterial||material===tailHousingMaterial)continue;
       for (const value of Object.values(material)) if (value && value.isTexture) value.dispose();
       material.dispose();
     }
@@ -573,21 +605,9 @@ function addVehicleLamps(target, bounds) {
     targetObject.position.set(center.x+side*size.x*.29,bounds.min.y+size.y*.28,frontZ+18);
     target.add(lamp,targetObject);lamp.target=targetObject;headlights.push(lamp);
   }
-  const lampWidth=THREE.MathUtils.clamp(size.x*.16,.16,.34);
-  const lampHeight=THREE.MathUtils.clamp(size.y*.075,.05,.10);
-  const lampX=size.x*.34;
-  const lampY=bounds.min.y+size.y*.58;
-  const lampZ=bounds.min.z+.018;
-  for(const side of [-1,1]){
-    const group=new THREE.Group();
-    group.position.set(center.x+side*lampX,lampY,lampZ);
-    const housing=new THREE.Mesh(new THREE.BoxGeometry(lampWidth+.035,lampHeight+.025,.04),tailHousingMaterial);
-    const lens=new THREE.Mesh(new THREE.BoxGeometry(lampWidth,lampHeight,.018),tailMaterial);
-    lens.position.z=-.018;
-    group.add(housing,lens);target.add(group);
-  }
+  // Rear lamps are supplied by each GLB. Do not overlay generic procedural
+  // tail-light rectangles on top of model-specific taillight geometry.
 }
-
 function normalizeImportedCar(gltf, target, wheelList) {
   const importedRoot=gltf.scene;
   importedRoot.updateMatrixWorld(true);
@@ -628,15 +648,14 @@ function normalizeImportedCar(gltf, target, wheelList) {
       if("clearcoat" in material){material.clearcoat=Math.max(material.clearcoat??0,.28);material.clearcoatRoughness=.24;}
       material.needsUpdate=true;
     }
-    if(/wheel|tyre|tire/i.test(object.name))namedWheelMeshes.push(object);
+    if(/^wheel_(fl|fr|rl|rr)$/i.test(object.name))namedWheelMeshes.push(object);
   });
   // Animate explicitly named wheel meshes when the source GLB exposes them.
   // Unnamed or combined wheel geometry is left intact rather than guessed.
-  const wheelCandidates=namedWheelMeshes.slice().sort((a,b)=>{
-    const ba=new THREE.Box3().setFromObject(a),bb=new THREE.Box3().setFromObject(b);
-    const sa=ba.getSize(new THREE.Vector3()),sb=bb.getSize(new THREE.Vector3());
-    return (sb.x*sb.y*sb.z)-(sa.x*sa.y*sa.z);
-  }).slice(0,4);
+  const wheelCandidates=namedWheelMeshes.length===4 &&
+    new Set(namedWheelMeshes.map(mesh=>mesh.name.toLowerCase())).size===4
+    ? namedWheelMeshes.slice()
+    : [];
   for(const mesh of wheelCandidates){
     mesh.updateMatrixWorld(true);
     const worldMatrix=mesh.matrixWorld.clone();
@@ -686,6 +705,8 @@ async function loadCarModel(modelKey) {
   for(const child of previousChildren){bodyVisual.remove(child);disposeVehicleTree(child);}
   while(nextVisual.children.length)bodyVisual.add(nextVisual.children[0]);
   wheels.splice(0,wheels.length,...nextWheels);
+  vehicleProfile=VEHICLE_PROFILES[modelKey];
+  currentGear=1;engineRpm=vehicleProfile.idleRpm;gearShiftTimer=0;
   headlights.length=0;
   nextVisual.traverse(object=>{if(object.isSpotLight)headlights.push(object);});
   vehicleBodyMesh=result.model;
@@ -801,8 +822,7 @@ document.querySelectorAll(".control").forEach(button=>{
 });
 
 let speed=0, steering=0, currentSlip=0, lateralVelocity=0;
-const maxSpeed=75,maxReverseSpeed=-8;
-const acceleration=7,reverseAcceleration=3,braking=14;
+const maxReverseSpeed=-8,reverseAcceleration=3;
 const rollingFriction=.6,grassFriction=1.0;
 const grassSpeedFactor=0.7;
 const wheelbase=2.6,maxSteerAngle=.32,maxLateralAcceleration=10,steeringSmoothness=2.8;
@@ -976,19 +996,45 @@ function resolveOuterBarrierCollision(){
 function simulatePhysics(delta){
   const speedBeforeFrame = speed;
   const onTrack=isOnTrack(car.position);
-  const traction=(onTrack?1:grassSpeedFactor)*weatherManager.grip;
-  if(keys.gas)speed+=acceleration*traction*delta;
-  if(keys.brake){
-    if(speed>0)speed=Math.max(0,speed-braking*delta);
-    else speed-=reverseAcceleration*delta;
+  const profile=vehicleProfile;
+  const surfaceGrip=weatherManager.grip*(onTrack?1:.40);
+  const speedAbs=Math.abs(speed);
+  const wheelRpm=speedAbs/(2*Math.PI*profile.wheelRadius)*60;
+  let coupledRpm=wheelRpm*profile.gears[currentGear-1]*profile.finalDrive;
+  if(speed>=0&&keys.gas&&gearShiftTimer<=0){
+    if(coupledRpm>profile.redlineRpm*.94&&currentGear<profile.gears.length){
+      currentGear++;gearShiftTimer=profile.shiftTime;
+    }else if(coupledRpm<profile.redlineRpm*.38&&currentGear>1){
+      currentGear--;gearShiftTimer=profile.shiftTime*.7;
+    }
   }
-  const drag=onTrack?rollingFriction:grassFriction;
-  if(!keys.gas&&!keys.brake)speed*=Math.exp(-drag*delta);
+  gearShiftTimer=Math.max(0,gearShiftTimer-delta);
+  coupledRpm=wheelRpm*profile.gears[currentGear-1]*profile.finalDrive;
+  engineRpm=THREE.MathUtils.clamp(Math.max(profile.idleRpm,coupledRpm),profile.idleRpm,profile.redlineRpm);
+  const engineTorque=torqueAtRpm(profile,engineRpm);
+  const gearRatio=profile.gears[currentGear-1];
+  const wheelForce=engineTorque*gearRatio*profile.finalDrive*.92/profile.wheelRadius;
+  const tractionLimit=profile.mass*9.81*profile.launchG*surfaceGrip;
+  const driveForce=Math.min(wheelForce,tractionLimit)*(gearShiftTimer>0?.72:1);
+  const aeroDrag=.5*1.225*profile.cd*profile.frontalArea*speed*speed;
+  const rollingForce=profile.mass*9.81*(onTrack?.014:.075);
+  if(keys.gas&&speed>=0){
+    const netAcceleration=(driveForce-aeroDrag-rollingForce)/profile.mass;
+    speed+=netAcceleration*delta;
+  }else if(keys.brake){
+    if(speed>0)speed=Math.max(0,speed-profile.brakeDecel*surfaceGrip*delta);
+    else speed-=reverseAcceleration*delta;
+  }else{
+    const coastDrag=(aeroDrag+rollingForce)/profile.mass;
+    const engineBrake=keys.gas?0:Math.min(1.8,engineTorque*.12/profile.mass/profile.wheelRadius);
+    const decel=(coastDrag+engineBrake)*delta;
+    speed=Math.abs(speed)<=decel?0:speed-Math.sign(speed)*decel;
+  }
   const currentSpeedLimit=onTrack?1:grassSpeedFactor;
   speed=THREE.MathUtils.clamp(
     speed,
     maxReverseSpeed*currentSpeedLimit,
-    maxSpeed*currentSpeedLimit
+    profile.maxSpeed*currentSpeedLimit
   );
   if(!keys.gas&&!keys.brake&&Math.abs(speed)<.05)speed=0;
 
@@ -1033,7 +1079,6 @@ function simulatePhysics(delta){
   car.position.addScaledVector(rightVector,lateralVelocity*delta);
   resolveOuterBarrierCollision();
   updateWheelRigs(wheels,speed,delta,steering,keys.brake,slipIntensity,Math.PI/6,keys.gas);
-  tailMaterial.emissiveIntensity=keys.brake?3.2:0.18;
 
   // Emit effects only when cornering demand exceeds the grip threshold.
   if(slipIntensity>.62 && Math.abs(speed)>18){
@@ -1092,7 +1137,7 @@ const ui=mountGameUI({
   onStart(){audioManager.start();gameStarted=true;accumulator=0;lateralVelocity=0;previousCarPosition.copy(car.position);previousCarYaw=car.rotation.y;},
   onWeather(name){weatherManager.applyWeather(name,{transition:1.8});},
   onQuality(enabled){setLowQuality(enabled);},
-  onMenu(){gameStarted=false;audioManager.stop();currentSlip=0;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);tailMaterial.emissiveIntensity=.18;}
+  onMenu(){gameStarted=false;audioManager.stop();currentSlip=0;accumulator=0;Object.keys(keys).forEach(k=>keys[k]=false);}
 });
 
 function animationFrame(){
