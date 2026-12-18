@@ -1125,14 +1125,19 @@ function simulatePhysics(delta){
 
   const steeringInput=(keys.left?1:0)-(keys.right?1:0);
   steering=THREE.MathUtils.damp(steering,steeringInput,profile.steeringResponse,delta);
-  // Steering angle tapers with speed to retain realistic high-speed stability.
-  const steeringSpeedScale=THREE.MathUtils.clamp(1-speedAbs/70,.20,1);
+  // Progressive speed-sensitive steering: retain parking/low-speed lock,
+  // but substantially reduce steering authority at highway and racing speeds.
+  const steeringSpeedScale=1/(1+Math.pow(speedAbs/27,2));
   const steerAngle=steering*profile.maxSteerAngle*steeringSpeedScale;
   const requestedYawRate=speed*Math.tan(steerAngle)/profile.wheelbase;
   const lateralDemand=Math.abs(speed*requestedYawRate);
   const gripScale=weatherManager.grip*(onTrack?1:.68);
   const maxTireAcceleration=maxLateralAcceleration*gripScale;
-  const safeYawRate=maxTireAcceleration/Math.max(Math.abs(speed),.1);
+  // Ease into the grip limit instead of allowing full steering response until
+  // the exact saturation point. This creates predictable, recoverable understeer.
+  const gripUse=lateralDemand/Math.max(maxTireAcceleration,.1);
+  const understeerScale=1-.22*THREE.MathUtils.clamp((gripUse-.75)/.75,0,1);
+  const safeYawRate=maxTireAcceleration*understeerScale/Math.max(Math.abs(speed),.1);
   const targetYawRate=THREE.MathUtils.clamp(requestedYawRate,-safeYawRate,safeYawRate);
   // A first-order yaw response uses each chassis' estimated polar inertia.
   // This adds distinct turn-in timing without replacing the existing solver.
@@ -1145,7 +1150,9 @@ function simulatePhysics(delta){
   // needed to follow a curved path. This adds recoverable drift, not tank steering.
   const tireLateralAcceleration=THREE.MathUtils.clamp(-lateralVelocity*profile.lateralDamping,-maxTireAcceleration,maxTireAcceleration);
   lateralVelocity+=(tireLateralAcceleration-speed*yawRate)*delta;
-  const maxLateralSpeed=Math.max(1.8,Math.abs(speed)*.28);
+  // Keep slides visible and recoverable without allowing large sustained
+  // sideways velocity at high speed.
+  const maxLateralSpeed=Math.max(1.5,Math.abs(speed)*.16);
   lateralVelocity=THREE.MathUtils.clamp(lateralVelocity,-maxLateralSpeed,maxLateralSpeed);
   const slipAngle=Math.atan2(Math.abs(lateralVelocity),Math.max(Math.abs(speed),2));
   const angleSlip=THREE.MathUtils.clamp((slipAngle-.025)/.24,0,1);
