@@ -510,8 +510,8 @@ const VEHICLE_PROFILES = {
     // BMW's 750 Nm plateau ends at 5,860 rpm; 732 Nm at 6,000 rpm
     // reconciles the published 617 hp peak with the torque curve.
     torque:[[700,450],[1800,750],[5860,750],[6000,732],[6500,660],[7000,580]],
-    cd:.34, frontalArea:2.3, tireMu:1.12, skidpadG:1.03,
-    launchG:.98, brakeDecel:11.8, maxSpeed:84.7,
+    cd:.34, frontalArea:2.3, tireMu:1.18, skidpadG:1.12,
+    launchG:1.05, brakeDecel:11.8, maxSpeed:84.7,
     maxSteerAngle:.50, steeringResponse:3.1, lateralDamping:12.0,
     pitchGain:.0060, rollGain:.0035,
     drive:"AWD", frontDriveShare:.40 // Rear-biased; maximum front-axle torque share.
@@ -526,8 +526,8 @@ const VEHICLE_PROFILES = {
     // 536 Nm peak is an estimate; 504 Nm at 6,000 rpm corresponds
     // to the documented 425 bhp output.
     torque:[[900,300],[2500,420],[5000,536],[6000,504],[7000,430]],
-    cd:.40, frontalArea:1.6, tireMu:1.00, skidpadG:.90,
-    launchG:.62, // Calibrated to the supplied 4.5-5.0 s 0-60 mph validation range.
+    cd:.40, frontalArea:1.6, tireMu:1.08, skidpadG:.98,
+    launchG:.92, // Effective launch traction calibration; axle load still limits RWD grip.
     brakeDecel:8.35, maxSpeed:89.0,
     maxSteerAngle:.52, steeringResponse:2.6, lateralDamping:10.5,
     pitchGain:.0055, rollGain:.0028,
@@ -543,8 +543,8 @@ const VEHICLE_PROFILES = {
     idleRpm:750, redlineRpm:7000, shiftTime:.25,
     // JDM RZ calibration: 280 PS and approximately 431 Nm at 3,600 rpm.
     torque:[[750,240],[2000,310],[3600,431],[4500,410],[5600,353],[7000,290]],
-    cd:.32, frontalArea:1.95, tireMu:1.00, skidpadG:.95,
-    launchG:.58, brakeDecel:9.7, maxSpeed:69.4,
+    cd:.32, frontalArea:1.95, tireMu:1.12, skidpadG:1.05,
+    launchG:.90, brakeDecel:9.7, maxSpeed:69.4,
     maxSteerAngle:.51, steeringResponse:2.9, lateralDamping:11.0,
     pitchGain:.0058, rollGain:.0032,
     drive:"RWD", frontDriveShare:0
@@ -1127,16 +1127,24 @@ function simulatePhysics(delta){
   steering=THREE.MathUtils.damp(steering,steeringInput,profile.steeringResponse,delta);
   // Progressive speed-sensitive steering: retain parking/low-speed lock,
   // but substantially reduce steering authority at highway and racing speeds.
-  const steeringSpeedScale=1/(1+Math.pow(speedAbs/27,2));
+  const steeringSpeedScale=1/(1+Math.pow(speedAbs/45,2));
   const steerAngle=steering*profile.maxSteerAngle*steeringSpeedScale;
   const requestedYawRate=speed*Math.tan(steerAngle)/profile.wheelbase;
   const lateralDemand=Math.abs(speed*requestedYawRate);
   const gripScale=weatherManager.grip*(onTrack?1:.68);
-  const maxTireAcceleration=maxLateralAcceleration*gripScale;
-  // Ease into the grip limit instead of allowing full steering response until
-  // the exact saturation point. This creates predictable, recoverable understeer.
+  const baseTireAcceleration=maxLateralAcceleration*gripScale;
+  // Longitudinal and lateral forces share the same tire contact patch. Using
+  // actual acceleration here prevents full cornering grip while accelerating
+  // or braking hard, without imposing an arbitrary low grip ceiling.
+  const longitudinalGripUse=THREE.MathUtils.clamp(
+    Math.abs((speed-speedBeforeFrame)/Math.max(delta,1e-4))/Math.max(baseTireAcceleration,.1),0,.95
+  );
+  const combinedGripScale=Math.sqrt(Math.max(.20,1-longitudinalGripUse*longitudinalGripUse));
+  const maxTireAcceleration=baseTireAcceleration*combinedGripScale;
+  // A small, progressive understeer response replaces the previous abrupt
+  // loss of steering authority near the grip limit.
   const gripUse=lateralDemand/Math.max(maxTireAcceleration,.1);
-  const understeerScale=1-.22*THREE.MathUtils.clamp((gripUse-.75)/.75,0,1);
+  const understeerScale=1-.10*THREE.MathUtils.clamp((gripUse-.95)/.85,0,1);
   const safeYawRate=maxTireAcceleration*understeerScale/Math.max(Math.abs(speed),.1);
   const targetYawRate=THREE.MathUtils.clamp(requestedYawRate,-safeYawRate,safeYawRate);
   // A first-order yaw response uses each chassis' estimated polar inertia.
@@ -1152,7 +1160,7 @@ function simulatePhysics(delta){
   lateralVelocity+=(tireLateralAcceleration-speed*yawRate)*delta;
   // Keep slides visible and recoverable without allowing large sustained
   // sideways velocity at high speed.
-  const maxLateralSpeed=Math.max(1.5,Math.abs(speed)*.16);
+  const maxLateralSpeed=Math.max(1.8,Math.abs(speed)*.20);
   lateralVelocity=THREE.MathUtils.clamp(lateralVelocity,-maxLateralSpeed,maxLateralSpeed);
   const slipAngle=Math.atan2(Math.abs(lateralVelocity),Math.max(Math.abs(speed),2));
   const angleSlip=THREE.MathUtils.clamp((slipAngle-.025)/.24,0,1);
