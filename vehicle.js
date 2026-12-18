@@ -51,7 +51,7 @@ export function createWheelRig({ mesh, center, front, parent }) {
 
 export function updateWheelRigs(wheels, signedSpeed, delta, steeringInput, brakeInput, slipIntensity, maxSteerAngle, gasInput=false) {
   const speedAbs = Math.abs(signedSpeed);
-  const speedSteerScale = THREE.MathUtils.clamp(1 - speedAbs / 70, 0.20, 1);
+  const speedSteerScale = 1 / (1 + Math.pow(speedAbs / 45, 2));
   const targetSteer = steeringInput * Math.min(maxSteerAngle, Math.PI/6) * speedSteerScale;
   const brakeLock = brakeInput && speedAbs > 7 ? THREE.MathUtils.clamp((speedAbs-7)/22,0,1) : 0;
   const slipSpin = gasInput ? 1 + slipIntensity * 0.12 : 1;
